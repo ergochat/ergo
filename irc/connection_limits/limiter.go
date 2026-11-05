@@ -205,10 +205,11 @@ func (cl *Limiter) RemoveClient(addr flatip.IP) {
 	addrString, _, _, _ := cl.addrToKey(addr)
 	count := cl.limiter[addrString]
 	count -= 1
-	if count < 0 {
-		count = 0
+	if count <= 0 {
+		delete(cl.limiter, addrString)
+	} else {
+		cl.limiter[addrString] = count
 	}
-	cl.limiter[addrString] = count
 }
 
 type LimiterStatus struct {
