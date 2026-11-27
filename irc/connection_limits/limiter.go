@@ -177,7 +177,7 @@ func (cl *Limiter) AddClient(addr flatip.IP) error {
 		}
 	}
 
-	if cl.config.Throttle {
+	if cl.config.Throttle && maxPerWindow > 0 {
 		now := time.Now()
 		// expire old throttle entries:
 		cl.expireThrottles(now)
