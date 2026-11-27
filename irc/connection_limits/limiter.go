@@ -112,6 +112,11 @@ func (config *LimiterConfig) postprocess() (err error) {
 	return nil
 }
 
+type throttleEntry struct {
+	limiterKey
+	time.Time
+}
+
 // Limiter manages the automated client connection limits.
 type Limiter struct {
 	sync.Mutex
@@ -122,6 +127,9 @@ type Limiter struct {
 	limiter map[limiterKey]int
 	// IP/CIDR -> throttle state:
 	throttler map[limiterKey]ThrottleDetails
+	// active throttle entries in ascending time order of window start
+	// invariant: `throttler` and `throttlerExpirationDeque` correspond 1-to-1
+	throttlerExpirationDeque []throttleEntry
 }
 
 // addrToKey canonicalizes `addr` to a string key, and returns
@@ -170,15 +178,26 @@ func (cl *Limiter) AddClient(addr flatip.IP) error {
 	}
 
 	if cl.config.Throttle {
-		details := cl.throttler[addrString] // retrieve mutable throttle state from the map
+		now := time.Now()
+		// expire old throttle entries:
+		cl.expireThrottles(now)
+		// now we can retrieve a throttle entry iff it is currently active:
+		details, found := cl.throttler[addrString] // retrieve mutable throttle state from the map
 		// add in constant state to process the limiting operation
 		g := GenericThrottle{
 			ThrottleDetails: details,
 			Duration:        cl.config.Window,
 			Limit:           maxPerWindow,
 		}
-		throttled, _ := g.Touch()                    // actually check the limit
+		throttled, _ := g.touch(now)                 // actually check the limit
 		cl.throttler[addrString] = g.ThrottleDetails // store modified mutable state
+		if !found {
+			// if we created a new entry, create a matching expiration entry
+			cl.throttlerExpirationDeque = append(
+				cl.throttlerExpirationDeque,
+				throttleEntry{addrString, now},
+			)
+		}
 		if throttled {
 			// back out the limiter add
 			return ErrThrottleExceeded
@@ -191,6 +210,21 @@ func (cl *Limiter) AddClient(addr flatip.IP) error {
 	}
 
 	return nil
+}
+
+func (cl *Limiter) expireThrottles(now time.Time) {
+	// remove all expired entries from the throttler (relying on
+	// throttlerExpirationDeque being in order according to monotonic
+	// clock measurement)
+	for len(cl.throttlerExpirationDeque) > 0 {
+		maybeExpired := cl.throttlerExpirationDeque[0]
+		if now.Sub(maybeExpired.Time) > cl.config.Window {
+			delete(cl.throttler, maybeExpired.limiterKey)
+			cl.throttlerExpirationDeque = cl.throttlerExpirationDeque[1:]
+		} else {
+			return
+		}
+	}
 }
 
 // RemoveClient removes the given address from our population
