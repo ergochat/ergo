@@ -519,7 +519,7 @@ func (server *Server) playRegistrationBurst(session *Session) {
 		server.RplISupport(c, rb)
 	}
 	if session.capabilities.Has(caps.Whoami) {
-		rb.Add(nil, d.nickMask, "SETNAME", d.realname)
+		rb.AddFromClient(time.Time{}, "", d.nickMask, d.accountName, c.HasMode(modes.Bot), nil, "SETNAME", d.realname)
 	}
 	if session.capabilities.Has(caps.Metadata) {
 		playMetadataVerbBatch(rb, d.nick, c.ListMetadata())

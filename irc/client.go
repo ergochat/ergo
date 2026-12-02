@@ -1262,6 +1262,8 @@ func (client *Client) LoggedIntoAccount() bool {
 func (client *Client) Quit(message string, session *Session, rb *ResponseBuffer) {
 	nuh := client.NickMaskString()
 	now := time.Now().UTC()
+	accountName := client.AccountName()
+	isBot := client.HasMode(modes.Bot)
 
 	setFinalData := func(sess *Session) {
 		message := sess.quitMessage
@@ -1271,6 +1273,12 @@ func (client *Client) Quit(message string, session *Session, rb *ResponseBuffer)
 			quitMsg := ircmsg.MakeMessage(nil, nuh, "QUIT", message)
 			if sess.capabilities.Has(caps.ServerTime) {
 				quitMsg.SetTag("time", now.Format(utils.IRCv3TimestampFormat))
+			}
+			if sess.capabilities.Has(caps.AccountTag) && accountName != "*" && accountName != "" {
+				quitMsg.SetTag("account", accountName)
+			}
+			if isBot && sess.capabilities.Has(caps.MessageTags) {
+				quitMsg.SetTag(caps.BotTagName, "")
 			}
 			if rb != nil {
 				rb.AddMessage(quitMsg)
