@@ -286,7 +286,7 @@ func (cl *Limiter) Status(addr flatip.IP) (netName string, status LimiterStatus)
 	return
 }
 
-// ResetThrottle resets the throttle count for an IP
+// ResetThrottle resets the throttle count for an IP.
 func (cl *Limiter) ResetThrottle(addr flatip.IP) {
 	cl.Lock()
 	defer cl.Unlock()
@@ -295,8 +295,15 @@ func (cl *Limiter) ResetThrottle(addr flatip.IP) {
 		return
 	}
 
-	addrString, _, _, _ := cl.addrToKey(addr)
-	delete(cl.throttler, addrString)
+	addrKey, _, _, _ := cl.addrToKey(addr)
+	// Keep throttler and throttlerExpirationDeque in sync by simply setting
+	// the count back to 0. This isn't a perfectly clean reset since
+	// it keeps the window start timestamp, but it accomplishes the goal
+	// of immediately reallowing traffic.
+	if details, ok := cl.throttler[addrKey]; ok {
+		details.Count = 0
+		cl.throttler[addrKey] = details
+	}
 }
 
 // ApplyConfig atomically applies a config update to a connection limit handler
