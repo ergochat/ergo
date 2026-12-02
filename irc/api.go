@@ -213,7 +213,7 @@ func (a *ergoAPI) handleSaregister(w http.ResponseWriter, r *http.Request) {
 		response.Success = false
 		response.Error = err.Error()
 		switch err {
-		case errAccountAlreadyRegistered, errAccountAlreadyVerified, errNameReserved:
+		case errAccountAlreadyRegistered, errAccountAlreadyVerified, errAccountAlreadyUnregistered, errNameReserved:
 			response.ErrorCode = "ACCOUNT_EXISTS"
 		case errAccountBadPassphrase:
 			response.ErrorCode = "INVALID_PASSPHRASE"
