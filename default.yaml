@@ -506,6 +506,9 @@ accounts:
     # password on the PASS line).
     login-via-pass-command: true
 
+    # disable login via NICKSERV IDENTIFY, requiring SASL instead:
+    disable-nickserv-identify: false
+
     # advertise the SCRAM-SHA-256 authentication method. set to false in case of
     # compatibility issues with certain clients:
     advertise-scram: true

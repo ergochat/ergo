@@ -383,12 +383,13 @@ type AccountConfig struct {
 		Exempted     []string
 		exemptedNets []net.IPNet
 	} `yaml:"require-sasl"`
-	DefaultUserModes    *string `yaml:"default-user-modes"`
-	defaultUserModes    modes.Modes
-	LoginThrottling     ThrottleConfig      `yaml:"login-throttling"`
-	SkipServerPassword  bool                `yaml:"skip-server-password"`
-	LoginViaPassCommand LoginViaPassCommand `yaml:"login-via-pass-command"`
-	NickReservation     struct {
+	DefaultUserModes        *string `yaml:"default-user-modes"`
+	defaultUserModes        modes.Modes
+	LoginThrottling         ThrottleConfig      `yaml:"login-throttling"`
+	SkipServerPassword      bool                `yaml:"skip-server-password"`
+	LoginViaPassCommand     LoginViaPassCommand `yaml:"login-via-pass-command"`
+	DisableNickservIdentify bool                `yaml:"disable-nickserv-identify"`
+	NickReservation         struct {
 		Enabled                bool
 		AdditionalNickLimit    int `yaml:"additional-nick-limit"`
 		Method                 NickEnforcementMethod

@@ -829,6 +829,11 @@ func nsLoginThrottleCheck(service *ircService, client *Client, rb *ResponseBuffe
 }
 
 func nsIdentifyHandler(service *ircService, server *Server, client *Client, command string, params []string, rb *ResponseBuffer) {
+	if server.Config().Accounts.DisableNickservIdentify {
+		service.Notice(rb, client.t("NICKSERV IDENTIFY is disabled; try logging out and logging back in with SASL"))
+		return
+	}
+
 	if client.LoggedIntoAccount() {
 		service.Notice(rb, client.t("You're already logged into an account"))
 		return
