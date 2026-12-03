@@ -1633,7 +1633,7 @@ func nsSendpassHandler(service *ircService, server *Server, client *Client, comm
 		message = `Try again later`
 	default:
 		server.logger.Error("services", "error in NS SENDPASS", err.Error())
-		message = `An error occurred`
+		message = `An error occurred; if you self-host your email, check your logs.`
 	}
 	rb.Notice(client.t(message))
 }
