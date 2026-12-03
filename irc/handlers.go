@@ -4173,15 +4173,17 @@ func userHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	// #843: we accept either: `USER user:pass@clientid` or `USER user@clientid`
 	if strudelIndex := strings.IndexByte(username, '@'); strudelIndex != -1 {
 		username, rb.session.deviceID = username[:strudelIndex], username[strudelIndex+1:]
-		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 && client.account == "" {
+		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 {
 			var password string
 			username, password = username[:colonIndex], username[colonIndex+1:]
-			err := server.accounts.AuthenticateByPassphrase(client, username, password)
-			if err == nil {
-				sendSuccessfulAccountAuth(nil, client, rb, true)
-			} else {
-				// this is wrong, but send something for debugging that will show up in a raw transcript
-				rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
+			if client.account == "" {
+				err := server.accounts.AuthenticateByPassphrase(client, username, password)
+				if err == nil {
+					sendSuccessfulAccountAuth(nil, client, rb, true)
+				} else {
+					// this is wrong, but send something for debugging that will show up in a raw transcript
+					rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
+				}
 			}
 		}
 	}
