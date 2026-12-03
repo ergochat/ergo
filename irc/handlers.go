@@ -2833,7 +2833,7 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	switch config.Accounts.LoginViaPassCommand {
 	case LoginViaPassCommandEnabled:
 		colonIndex := strings.IndexByte(password, ':')
-		if colonIndex != -1 && client.Account() == "" {
+		if colonIndex != -1 && client.account == "" {
 			account, accountPass := password[:colonIndex], password[colonIndex+1:]
 			if strudelIndex := strings.IndexByte(account, '@'); strudelIndex != -1 {
 				account, rb.session.deviceID = account[:strudelIndex], account[strudelIndex+1:]
@@ -4173,7 +4173,7 @@ func userHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	// #843: we accept either: `USER user:pass@clientid` or `USER user@clientid`
 	if strudelIndex := strings.IndexByte(username, '@'); strudelIndex != -1 {
 		username, rb.session.deviceID = username[:strudelIndex], username[strudelIndex+1:]
-		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 {
+		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 && client.account == "" {
 			var password string
 			username, password = username[:colonIndex], username[colonIndex+1:]
 			err := server.accounts.AuthenticateByPassphrase(client, username, password)

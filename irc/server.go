@@ -395,6 +395,9 @@ func (server *Server) handleDelayedLoginViaPass(config *Config, client *Client, 
 		// we may potentially try again on a later invocation of tryRegister
 		return
 	}
+	if client.account != "" {
+		return
+	}
 	err := server.accounts.AuthenticateByPassphrase(client, accountName, client.loginViaPassPassword)
 	// whether it succeeded or failed, never try again
 	client.loginViaPassAccount, client.loginViaPassPassword = "", ""
