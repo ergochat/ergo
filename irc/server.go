@@ -378,6 +378,35 @@ func (server *Server) checkBanScriptExemptSASL(config *Config, session *Session)
 	return authSuccess
 }
 
+// helper for tryRegister to handle account login via PASS + USER
+func (server *Server) handleDelayedLoginViaPass(config *Config, client *Client, session *Session) {
+	var accountName string
+	switch config.Accounts.LoginViaPassCommand {
+	case LoginViaPassCommandDisabled:
+		return // nothing to do
+	case LoginViaPassCommandEnabled:
+		return // nothing to do, since this is processed in the PASS handler
+	case LoginViaPassCommandUser:
+		accountName = client.loginViaPassAccount
+	case LoginViaPassCommandNick:
+		accountName = client.preregNick
+	}
+	if accountName == "" || client.loginViaPassPassword == "" {
+		// we may potentially try again on a later invocation of tryRegister
+		return
+	}
+	err := server.accounts.AuthenticateByPassphrase(client, accountName, client.loginViaPassPassword)
+	// whether it succeeded or failed, never try again
+	client.loginViaPassAccount, client.loginViaPassPassword = "", ""
+	if err == nil {
+		rb := NewResponseBuffer(session)
+		sendSuccessfulAccountAuth(nil, client, rb, true)
+		rb.Send(false)
+	} else {
+		session.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
+	}
+}
+
 func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	// XXX PROXY or WEBIRC MUST be sent as the first line of the session;
 	// if we are here at all that means we have the final value of the IP
@@ -395,9 +424,12 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		return true
 	}
 
+	config := server.Config()
+
+	server.handleDelayedLoginViaPass(config, c, session)
+
 	// client MUST send PASS if necessary, or authenticate with SASL if necessary,
 	// before completing the other registration commands
-	config := server.Config()
 	authOutcome := c.isAuthorized(server, config, session, c.requireSASL)
 	if authOutcome == authSuccess && c.account == "" &&
 		config.Server.IPCheckScript.Enabled && config.Server.IPCheckScript.ExemptSASL {

@@ -131,6 +131,8 @@ type Client struct {
 	pushQueue               pushQueue
 	metadata                map[string]string
 	metadataThrottle        connection_limits.ThrottleDetails
+	loginViaPassAccount     string
+	loginViaPassPassword    string
 }
 
 type saslStatus struct {

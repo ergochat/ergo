@@ -2830,7 +2830,8 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	password := msg.Params[0]
 	config := server.Config()
 
-	if config.Accounts.LoginViaPassCommand {
+	switch config.Accounts.LoginViaPassCommand {
+	case LoginViaPassCommandEnabled:
 		colonIndex := strings.IndexByte(password, ':')
 		if colonIndex != -1 && client.Account() == "" {
 			account, accountPass := password[:colonIndex], password[colonIndex+1:]
@@ -2844,9 +2845,17 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 				// an actual server password (either no password or skip-server-password)
 				rb.session.passStatus = serverPassSuccessful
 				return false
+			} else {
+				rb.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
 			}
 		}
+	case LoginViaPassCommandUser, LoginViaPassCommandNick:
+		client.loginViaPassPassword = password
+		// we know there is no real server password via config validation
+		rb.session.passStatus = serverPassSuccessful
+		return false
 	}
+
 	// if login-via-PASS failed for any reason, proceed to try and interpret the
 	// provided password as the server password
 
@@ -4175,6 +4184,12 @@ func userHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 				rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
 			}
 		}
+	}
+
+	if config.Accounts.LoginViaPassCommand == LoginViaPassCommandUser {
+		// stash the provided username here verbatim. we can't use (*Client).username
+		// because it is affected by coerce-ident
+		client.loginViaPassAccount = username
 	}
 
 	err := client.SetNames(username, realname, false)

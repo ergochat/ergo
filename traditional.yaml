@@ -468,8 +468,14 @@ accounts:
     # PASS as well, so it can be configured to authenticate with SASL only.
     skip-server-password: false
 
-    # enable login to accounts via the PASS command, e.g., PASS account:password
-    # this is useful for compatibility with old clients that don't support SASL
+    # enable login to accounts via the PASS (server password) command,
+    # for compatibility with old clients that don't support SASL.
+    # when set to `true`, the user sends `accountname:accountpassword`
+    # as the server password. The other possibilities are `false`
+    # (disabled, default when unset), `user` (the account name is sent
+    # on the USER line and the account password on the PASS line), and
+    # `nick` (the account name is sent on the NICK line and the account
+    # password on the PASS line).
     login-via-pass-command: false
 
     # advertise the SCRAM-SHA-256 authentication method. set to false in case of
