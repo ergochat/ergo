@@ -2287,6 +2287,11 @@ func (am *AccountManager) Login(client *Client, account ClientAccount) {
 		am.server.logger.Error("accounts", "Login() reached for unverified or suspended account", account.Name, client.Nick())
 		return
 	}
+	if client.Account() != "" {
+		// another defensive check
+		am.server.logger.Error("accounts", "client attempted login to a second account", client.AccountName(), account.Name, client.Nick())
+		return
+	}
 	client.Login(account)
 
 	am.applyVHostInfo(client, account.VHost)

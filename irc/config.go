@@ -183,6 +183,37 @@ func (ps *PersistentStatus) UnmarshalYAML(unmarshal func(interface{}) error) err
 	return err
 }
 
+type LoginViaPassCommand uint
+
+const (
+	LoginViaPassCommandDisabled LoginViaPassCommand = iota // disabled
+	LoginViaPassCommandEnabled                             // combined account:password format
+	LoginViaPassCommandUser                                // account name on the USER line
+	LoginViaPassCommandNick                                // account name on the NICK line
+)
+
+func (ls *LoginViaPassCommand) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var orig string
+	var err error
+	if err = unmarshal(&orig); err != nil {
+		return err
+	}
+	switch strings.ToLower(orig) {
+	case "", "false", "no", "n", "off", "disabled":
+		// accept YAML 1.1 aliases for booleans
+		*ls = LoginViaPassCommandDisabled
+	case "true", "yes", "y", "on", "enabled":
+		*ls = LoginViaPassCommandEnabled
+	case "user", "username":
+		*ls = LoginViaPassCommandUser
+	case "nick", "nickname":
+		*ls = LoginViaPassCommandNick
+	default:
+		return fmt.Errorf("invalid value `%s` for login-via-pass-command", orig)
+	}
+	return nil
+}
+
 func persistenceEnabled(serverSetting, clientSetting PersistentStatus) (enabled bool) {
 	if serverSetting == PersistentDisabled {
 		return false
@@ -354,9 +385,9 @@ type AccountConfig struct {
 	} `yaml:"require-sasl"`
 	DefaultUserModes    *string `yaml:"default-user-modes"`
 	defaultUserModes    modes.Modes
-	LoginThrottling     ThrottleConfig `yaml:"login-throttling"`
-	SkipServerPassword  bool           `yaml:"skip-server-password"`
-	LoginViaPassCommand bool           `yaml:"login-via-pass-command"`
+	LoginThrottling     ThrottleConfig      `yaml:"login-throttling"`
+	SkipServerPassword  bool                `yaml:"skip-server-password"`
+	LoginViaPassCommand LoginViaPassCommand `yaml:"login-via-pass-command"`
 	NickReservation     struct {
 		Enabled                bool
 		AdditionalNickLimit    int `yaml:"additional-nick-limit"`
@@ -1541,8 +1572,17 @@ func LoadConfig(filename string) (config *Config, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if config.Accounts.LoginViaPassCommand && !config.Accounts.SkipServerPassword {
-			return nil, errors.New("Using a server password and login-via-pass-command requires skip-server-password as well")
+		switch config.Accounts.LoginViaPassCommand {
+		case LoginViaPassCommandDisabled:
+			// ok
+		case LoginViaPassCommandEnabled:
+			if !config.Accounts.SkipServerPassword {
+				return nil, errors.New("Using a server password and login-via-pass-command requires skip-server-password as well")
+			} // else: OK, they can send either `PASS serverpass` or `PASS alice:hunter2`
+		case LoginViaPassCommandUser, LoginViaPassCommandNick:
+			// this should just be desupported, since these are rare configs and
+			// when combined with a server password they introduce weird edge cases
+			return nil, errors.New("You cannot set a server password together with `login-via-pass-command: user` or `nick`")
 		}
 		// #1634: accounts.registration.allow-before-connect is an auth bypass
 		// for configurations that start from default and then enable server.password
