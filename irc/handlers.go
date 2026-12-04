@@ -120,13 +120,14 @@ func sendSuccessfulAccountAuth(service *ircService, client *Client, rb *Response
 
 	if client.Registered() {
 		// dispatch account-notify
+		isBot := client.HasMode(modes.Bot)
 		for friend := range client.FriendsMonitors(caps.AccountNotify) {
 			if friend != rb.session {
-				friend.Send(nil, details.nickMask, "ACCOUNT", details.accountName)
+				friend.sendFromClientInternal(false, time.Time{}, "", details.nickMask, details.accountName, isBot, nil, "ACCOUNT", details.accountName)
 			}
 		}
 		if rb.session.capabilities.Has(caps.AccountNotify) {
-			rb.Add(nil, details.nickMask, "ACCOUNT", details.accountName)
+			rb.AddFromClient(time.Time{}, "", details.nickMask, details.accountName, isBot, nil, "ACCOUNT", details.accountName)
 		}
 		client.server.sendLoginSnomask(details.nickMask, details.accountName)
 	}
@@ -2103,7 +2104,7 @@ func umodeHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 
 	if len(applied) > 0 {
 		args := append([]string{targetNick}, applied.Strings()...)
-		rb.Add(nil, cDetails.nickMask, "MODE", args...)
+		rb.AddFromClient(time.Time{}, "", cDetails.nickMask, cDetails.accountName, client.HasMode(modes.Bot), nil, "MODE", args...)
 	} else if hasPrivs {
 		rb.Add(nil, server.name, RPL_UMODEIS, targetNick, target.ModeString())
 		if target.HasMode(modes.Operator) {
@@ -3750,8 +3751,11 @@ func renameHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 
 	// send RENAME messages
 	clientPrefix := client.NickMaskString()
+	renamerDetails := client.Details()
+	renamerIsBot := client.HasMode(modes.Bot)
 	for _, mcl := range channel.Members() {
 		mDetails := mcl.Details()
+		mIsBot := mcl.HasMode(modes.Bot)
 		for _, mSession := range mcl.Sessions() {
 			targetRb := rb
 			targetPrefix := clientPrefix
@@ -3761,20 +3765,20 @@ func renameHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 			}
 			if mSession.capabilities.Has(caps.ChannelRename) {
 				if reason != "" {
-					targetRb.Add(nil, clientPrefix, "RENAME", oldName, newName, reason)
+					targetRb.AddFromClient(time.Time{}, "", clientPrefix, renamerDetails.accountName, renamerIsBot, nil, "RENAME", oldName, newName, reason)
 				} else {
-					targetRb.Add(nil, clientPrefix, "RENAME", oldName, newName)
+					targetRb.AddFromClient(time.Time{}, "", clientPrefix, renamerDetails.accountName, renamerIsBot, nil, "RENAME", oldName, newName)
 				}
 			} else {
 				if reason != "" {
-					targetRb.Add(nil, targetPrefix, "PART", oldName, fmt.Sprintf(mcl.t("Channel renamed: %s"), reason))
+					targetRb.AddFromClient(time.Time{}, "", targetPrefix, mDetails.accountName, mIsBot, nil, "PART", oldName, fmt.Sprintf(mcl.t("Channel renamed: %s"), reason))
 				} else {
-					targetRb.Add(nil, targetPrefix, "PART", oldName, mcl.t("Channel renamed"))
+					targetRb.AddFromClient(time.Time{}, "", targetPrefix, mDetails.accountName, mIsBot, nil, "PART", oldName, mcl.t("Channel renamed"))
 				}
 				if mSession.capabilities.Has(caps.ExtendedJoin) {
-					targetRb.Add(nil, targetPrefix, "JOIN", newName, mDetails.accountName, mDetails.realname)
+					targetRb.AddFromClient(time.Time{}, "", targetPrefix, mDetails.accountName, mIsBot, nil, "JOIN", newName, mDetails.accountName, mDetails.realname)
 				} else {
-					targetRb.Add(nil, targetPrefix, "JOIN", newName)
+					targetRb.AddFromClient(time.Time{}, "", targetPrefix, mDetails.accountName, mIsBot, nil, "JOIN", newName)
 				}
 				channel.SendTopic(mcl, targetRb, false)
 				if !targetRb.session.capabilities.Has(caps.NoImplicitNames) {
