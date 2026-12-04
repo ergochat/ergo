@@ -942,7 +942,7 @@ func nsInfoHandler(service *ircService, server *Server, client *Client, command 
 	account, err := server.accounts.LoadAccount(accountName)
 	if err != nil || !account.Verified {
 		if server.accounts.accountWasUnregistered(accountName) {
-			service.Notice(rb, client.t("Name reserved due to a prior registration"))
+			service.Notice(rb, client.t("That account name is reserved because it was registered before"))
 		} else {
 			service.Notice(rb, client.t("Account does not exist"))
 		}
@@ -1065,6 +1065,9 @@ func nsSaregisterHandler(service *ircService, server *Server, client *Client, co
 			failCode = "ACCOUNT_EXISTS"
 		} else if err == errNameReserved {
 			errMsg = client.t(err.Error())
+			failCode = "ACCOUNT_EXISTS"
+		} else if err == errAccountAlreadyUnregistered {
+			errMsg = client.t("That account name is reserved because it was registered before; erase it with NS ERASE before registering it again")
 			failCode = "ACCOUNT_EXISTS"
 		} else if err == errAccountBadPassphrase {
 			errMsg = client.t("Passphrase contains forbidden characters or is otherwise invalid")
