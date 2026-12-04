@@ -2838,16 +2838,8 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			if strudelIndex := strings.IndexByte(account, '@'); strudelIndex != -1 {
 				account, rb.session.deviceID = account[:strudelIndex], account[strudelIndex+1:]
 			}
-			err := server.accounts.AuthenticateByPassphrase(client, account, accountPass)
-			if err == nil {
-				sendSuccessfulAccountAuth(nil, client, rb, true)
-				// login-via-pass-command entails that we do not need to check
-				// an actual server password (either no password or skip-server-password)
-				rb.session.passStatus = serverPassSuccessful
-				return false
-			} else {
-				rb.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
-			}
+			client.loginViaPassAccount = account
+			client.loginViaPassPassword = accountPass
 		}
 	case LoginViaPassCommandUser, LoginViaPassCommandNick:
 		client.loginViaPassPassword = password
@@ -2856,17 +2848,15 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		return false
 	}
 
-	// if login-via-PASS failed for any reason, proceed to try and interpret the
-	// provided password as the server password
-
+	// we may try to log in to the user's account later using the saved credentials,
+	// but we also need to try `password` as the server password
 	serverPassword := config.Server.passwordBytes
-
 	// if no password exists, skip checking
 	if serverPassword == nil {
+		rb.session.passStatus = serverPassSuccessful
 		return false
 	}
 
-	// check the provided password
 	if bcrypt.CompareHashAndPassword(serverPassword, []byte(password)) == nil {
 		rb.session.passStatus = serverPassSuccessful
 	} else {
@@ -4170,22 +4160,9 @@ func userHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		realname = ircmsg.TruncateUTF8Safe(realname, config.Limits.RealnameLen)
 	}
 
-	// #843: we accept either: `USER user:pass@clientid` or `USER user@clientid`
+	// parse `USER user@clientid * * realname`
 	if strudelIndex := strings.IndexByte(username, '@'); strudelIndex != -1 {
 		username, rb.session.deviceID = username[:strudelIndex], username[strudelIndex+1:]
-		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 {
-			var password string
-			username, password = username[:colonIndex], username[colonIndex+1:]
-			if client.account == "" {
-				err := server.accounts.AuthenticateByPassphrase(client, username, password)
-				if err == nil {
-					sendSuccessfulAccountAuth(nil, client, rb, true)
-				} else {
-					// this is wrong, but send something for debugging that will show up in a raw transcript
-					rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
-				}
-			}
-		}
 	}
 
 	if config.Accounts.LoginViaPassCommand == LoginViaPassCommandUser {
