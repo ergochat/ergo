@@ -378,28 +378,25 @@ func (server *Server) checkBanScriptExemptSASL(config *Config, session *Session)
 	return authSuccess
 }
 
-// helper for tryRegister to handle account login via PASS + USER
-func (server *Server) handleDelayedLoginViaPass(config *Config, client *Client, session *Session) {
+// helper for alternative password authentication methods that use the PASS command
+func (server *Server) handleLoginViaPass(config *Config, client *Client, session *Session) {
+	if client.loginViaPassPassword == "" || client.account != "" {
+		return // if we're missing the password, we can try again later
+	}
 	var accountName string
 	switch config.Accounts.LoginViaPassCommand {
 	case LoginViaPassCommandDisabled:
 		return // nothing to do
-	case LoginViaPassCommandEnabled:
-		return // nothing to do, since this is processed in the PASS handler
-	case LoginViaPassCommandUser:
+	case LoginViaPassCommandEnabled, LoginViaPassCommandUser:
 		accountName = client.loginViaPassAccount
 	case LoginViaPassCommandNick:
 		accountName = client.preregNick
 	}
-	if accountName == "" || client.loginViaPassPassword == "" {
-		// we may potentially try again on a later invocation of tryRegister
-		return
-	}
-	if client.account != "" {
-		return
+	if accountName == "" {
+		return // we may try again later
 	}
 	err := server.accounts.AuthenticateByPassphrase(client, accountName, client.loginViaPassPassword)
-	// whether it succeeded or failed, never try again
+	// whether it succeeded or failed, never try again (PASS is only allowed once per session)
 	client.loginViaPassAccount, client.loginViaPassPassword = "", ""
 	if err == nil {
 		rb := NewResponseBuffer(session)
@@ -429,7 +426,7 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 
 	config := server.Config()
 
-	server.handleDelayedLoginViaPass(config, c, session)
+	server.handleLoginViaPass(config, c, session)
 
 	// client MUST send PASS if necessary, or authenticate with SASL if necessary,
 	// before completing the other registration commands
