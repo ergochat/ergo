@@ -1098,6 +1098,12 @@ history:
         # users to query history after disconnections.
         grace-period: 1h
 
+        # whether users who have not joined a channel can retrieve its history
+        #  options are: 'disabled', 'opt-in' (channel owners can enable it via
+        #  ChanServ), 'opt-out' (enabled unless the channel owner disables it),
+        #  and 'mandatory' (enabled for all channels).
+        nonmember-queries: disabled
+
     # options to store history messages in a persistent database (MySQL, PostgreSQL
     # or SQLite). in order to enable any of this functionality, you must configure
     # one of those databases above. enabling persistence overrides the history

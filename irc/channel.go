@@ -26,9 +26,10 @@ import (
 )
 
 type ChannelSettings struct {
-	History     HistoryStatus
-	QueryCutoff HistoryCutoff
-	StoreEvents StoreEvents
+	History          HistoryStatus
+	QueryCutoff      HistoryCutoff
+	StoreEvents      StoreEvents
+	NonmemberQueries PersistentStatus
 }
 
 // Channel represents a channel that clients can join.
@@ -760,6 +761,68 @@ func (channel *Channel) AddHistoryItem(item history.Item, account string) (err e
 	return
 }
 
+func (channel *Channel) checkJoinModes(details ClientDetails, chkey, key string, persistentMode modes.Mode) error {
+	if chkey != "" && !utils.SecretTokensMatch(chkey, key) {
+		return errWrongChannelKey
+	}
+
+	// #1901: +h and up exempt from all restrictions, but +v additionally exempts from +i:
+	if channel.flags.HasMode(modes.InviteOnly) && persistentMode == 0 &&
+		!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+		return errInviteOnly
+	}
+
+	if channel.lists[modes.BanMask].Match(details.nickMaskCasefolded) &&
+		!channel.lists[modes.ExceptMask].Match(details.nickMaskCasefolded) &&
+		!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+		return errBanned
+	}
+
+	if details.account == "" &&
+		(channel.flags.HasMode(modes.RegisteredOnly) || channel.server.Defcon() <= 2) &&
+		!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+		return errRegisteredOnly
+	}
+
+	return nil
+}
+
+func (channel *Channel) nonmemberCanQueryHistory(client *Client, config *Config) bool {
+	details := client.Details()
+
+	channel.stateMutex.RLock()
+	setting := channel.settings.NonmemberQueries
+	chcfname := channel.nameCasefolded
+	founder := channel.registeredFounder
+	createdAt := channel.createdTime
+	chkey := channel.key
+	persistentMode := channel.accountToUMode[details.account]
+	channel.stateMutex.RUnlock()
+
+	serverSetting := config.History.Restrictions.NonmemberQueries
+	if founder == "" {
+		// unregistered channels use the server-level setting
+		if serverSetting != PersistentMandatory {
+			return false
+		}
+	} else if !persistenceEnabled(serverSetting, setting) {
+		return false
+	}
+
+	hasPrivs := (founder != "" && founder == details.account) ||
+		(persistentMode != 0 && persistentMode != modes.Voice) ||
+		client.HasInvite(chcfname, createdAt)
+	if hasPrivs {
+		return true
+	}
+
+	if channel.flags.HasMode(modes.Secret) {
+		return false
+	}
+
+	return channel.checkJoinModes(details, chkey, "", persistentMode) == nil
+}
+
 // Join joins the given client to this channel (if they can be joined).
 func (channel *Channel) Join(client *Client, key string, isSajoin bool, rb *ResponseBuffer) (joinErr error, forward string) {
 	details := client.Details()
@@ -795,27 +858,12 @@ func (channel *Channel) Join(client *Client, key string, isSajoin bool, rb *Resp
 			return errLimitExceeded, forward
 		}
 
-		if chkey != "" && !utils.SecretTokensMatch(chkey, key) {
-			return errWrongChannelKey, forward
-		}
-
-		// #1901: +h and up exempt from all restrictions, but +v additionally exempts from +i:
-		if channel.flags.HasMode(modes.InviteOnly) && persistentMode == 0 &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
-			return errInviteOnly, forward
-		}
-
-		if channel.lists[modes.BanMask].Match(details.nickMaskCasefolded) &&
-			!channel.lists[modes.ExceptMask].Match(details.nickMaskCasefolded) &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
-			// do not forward people who are banned:
-			return errBanned, ""
-		}
-
-		if details.account == "" &&
-			(channel.flags.HasMode(modes.RegisteredOnly) || channel.server.Defcon() <= 2) &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
-			return errRegisteredOnly, forward
+		if err := channel.checkJoinModes(details, chkey, key, persistentMode); err != nil {
+			if err == errBanned {
+				// do not forward people who are banned:
+				forward = ""
+			}
+			return err, forward
 		}
 	}
 
