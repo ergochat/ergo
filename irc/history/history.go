@@ -147,6 +147,16 @@ func (list *Buffer) lookup(msgid string) (result Item, found bool) {
 	return
 }
 
+func (list *Buffer) LoadMsgid(msgid string) (result Item, err error) {
+	list.RLock()
+	defer list.RUnlock()
+	result, ok := list.lookup(msgid)
+	if !ok {
+		err = ErrNotFound
+	}
+	return
+}
+
 // Between returns all history items with a time `after` <= time <= `before`,
 // with an indication of whether the results are complete or are missing items
 // because some of that period was discarded. A zero value of `before` is considered

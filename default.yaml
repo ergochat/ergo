@@ -1217,6 +1217,9 @@ webpush:
     # by the client reconnecting to IRC. we also detect whether the client is no longer
     # successfully receiving push messages.
     expiration: 14d
+    # include messages sent as replies (the +reply client-only tag) to the user,
+    # including reactions (the +draft/react client-only tag):
+    send-replies: false
 
 # HTTP API. we strongly recommend leaving this disabled unless you have a specific
 # need for it.
