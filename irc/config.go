@@ -764,6 +764,7 @@ type Config struct {
 			QueryCutoff              string `yaml:"query-cutoff"`
 			queryCutoff              HistoryCutoff
 			GracePeriod              custime.Duration `yaml:"grace-period"`
+			NonmemberQueries         PersistentStatus `yaml:"nonmember-queries"`
 		}
 		Persistent struct {
 			Enabled              bool
@@ -1798,6 +1799,10 @@ func LoadConfig(filename string) (config *Config, err error) {
 		} else {
 			config.History.Restrictions.queryCutoff = HistoryCutoffNone
 		}
+	}
+
+	if config.History.Restrictions.NonmemberQueries == PersistentUnspecified {
+		config.History.Restrictions.NonmemberQueries = PersistentDisabled
 	}
 
 	if !config.History.Retention.AllowIndividualDelete {
