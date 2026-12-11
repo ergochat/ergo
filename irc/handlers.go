@@ -78,7 +78,11 @@ func registrationErrorToMessage(config *Config, client *Client, err error) (mess
 	}
 
 	switch err {
-	case errAccountAlreadyRegistered, errAccountAlreadyVerified, errAccountAlreadyUnregistered, errAccountAlreadyLoggedIn, errAccountCreation, errAccountMustHoldNick, errAccountBadPassphrase, errCertfpAlreadyExists, errFeatureDisabled, errAccountBadPassphrase, errNameReserved:
+	case errAccountAlreadyUnregistered:
+		message = `That account name is reserved because it was registered before and can't be reused. Please choose a different name, or ask a server operator for help`
+	case errNameReserved:
+		message = `That name is already reserved by another account. Please choose a different name`
+	case errAccountAlreadyRegistered, errAccountAlreadyVerified, errAccountAlreadyLoggedIn, errAccountCreation, errAccountMustHoldNick, errAccountBadPassphrase, errCertfpAlreadyExists, errFeatureDisabled, errAccountBadPassphrase:
 		message = err.Error()
 	case errLimitExceeded:
 		message = `There have been too many registration attempts recently; try again later`
@@ -3182,8 +3186,10 @@ func registerHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 			client.registerCmdSent = true
 			announcePendingReg(client, rb, accountName)
 		}
-	case errAccountAlreadyRegistered, errAccountAlreadyUnregistered, errAccountMustHoldNick:
+	case errAccountAlreadyRegistered, errAccountMustHoldNick:
 		rb.Add(nil, server.name, "FAIL", "REGISTER", "ACCOUNT_EXISTS", accountName, client.t("Username is already registered or otherwise unavailable"))
+	case errAccountAlreadyUnregistered, errNameReserved:
+		rb.Add(nil, server.name, "FAIL", "REGISTER", "ACCOUNT_EXISTS", accountName, client.t(err.Error()))
 	case errAccountBadPassphrase:
 		rb.Add(nil, server.name, "FAIL", "REGISTER", "INVALID_PASSWORD", accountName, client.t("Password was invalid"))
 	default:
