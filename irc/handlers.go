@@ -2615,8 +2615,8 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 		}
 		client.addHistoryItem(user, item, &details, &tDetails, config)
 
-		if config.WebPush.Enabled && histType != history.Tagmsg && user.hasPushSubscriptions() && client != user {
-			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message)
+		if messageIsWebpushEligible(config, histType, tags) && user.hasPushSubscriptions() && client != user {
+			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message, tags)
 			if err == nil {
 				user.dispatchPushMessage(pushMessage{
 					msg:      pushMsgBytes,
@@ -2628,6 +2628,24 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 				server.logger.Error("internal", "can't serialize push message", err.Error())
 			}
 		}
+	}
+}
+
+func messageIsWebpushEligible(config *Config, histType history.ItemType, clientOnlyTags map[string]string) bool {
+	if !config.WebPush.Enabled {
+		return false
+	}
+	switch histType {
+	case history.Privmsg, history.Notice:
+		return true
+	case history.Tagmsg:
+		if config.WebPush.SendReplies {
+			return utils.MapContains(clientOnlyTags, "+reply") &&
+				(utils.MapContains(clientOnlyTags, "+draft/react") || utils.MapContains(clientOnlyTags, "+react"))
+		}
+		return false
+	default:
+		return false
 	}
 }
 

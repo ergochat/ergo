@@ -1397,14 +1397,14 @@ func (channel *Channel) SendSplitMessage(command string, minPrefixMode modes.Mod
 
 	var cache MessageCache
 	cache.InitializeSplitMessage(channel.server, details.nickMask, details.accountName, isBot, clientOnlyTags, command, chname, message)
+	isWebPushEligible := messageIsWebpushEligible(config, histType, clientOnlyTags)
 	for _, member := range channel.Members() {
 		if minPrefixMode != modes.Mode(0) && !channel.ClientIsAtLeast(member, minPrefixMode) {
 			// STATUSMSG or OpModerated
 			continue
 		}
 
-		// TODO consider when we might want to push TAGMSG
-		dispatchWebPush = dispatchWebPush || (config.WebPush.Enabled && histType != history.Tagmsg && member.hasPushSubscriptions())
+		dispatchWebPush = dispatchWebPush || (isWebPushEligible && member.hasPushSubscriptions())
 
 		for _, session := range member.Sessions() {
 			if session == rb.session {
@@ -1431,18 +1431,31 @@ func (channel *Channel) SendSplitMessage(command string, minPrefixMode modes.Mod
 		}, details.account)
 
 		if dispatchWebPush {
-			channel.dispatchWebPush(client, command, details.nickMask, details.accountName, chname, message)
+			channel.dispatchWebPush(config, client, command, details.nickMask, details.accountName, chname, message, clientOnlyTags)
 		}
 	}
 }
 
-func (channel *Channel) dispatchWebPush(client *Client, command, nuh, accountName, chname string, msg utils.SplitMessage) {
-	msgBytes, err := webpush.MakePushMessage(command, nuh, accountName, chname, msg)
+func (channel *Channel) dispatchWebPush(config *Config, client *Client, command, nuh, accountName, chname string, msg utils.SplitMessage, clientOnlyTags map[string]string) {
+	msgBytes, err := webpush.MakePushMessage(command, nuh, accountName, chname, msg, clientOnlyTags)
 	if err != nil {
 		channel.server.logger.Error("internal", "can't serialize push message", err.Error())
 		return
 	}
 	messageText := strings.ToLower(msg.CombinedValue())
+
+	var replyAccount string
+	if config.WebPush.SendReplies {
+		if replyMsgid, ok := clientOnlyTags["+reply"]; ok {
+			if item, err := channel.loadMsgid(config, replyMsgid); err == nil {
+				if item.AccountName != "*" {
+					if cfAccount, err := CasefoldName(item.AccountName); err == nil {
+						replyAccount = cfAccount
+					}
+				}
+			}
+		}
+	}
 
 	for _, member := range channel.Members() {
 		if member == client {
@@ -1456,15 +1469,34 @@ func (channel *Channel) dispatchWebPush(client *Client, command, nuh, accountNam
 		if account == "" {
 			continue
 		}
-		if !webpush.IsHighlight(messageText, account) {
-			continue
+		if account == replyAccount || webpush.IsHighlight(messageText, account) {
+			member.dispatchPushMessage(pushMessage{
+				msg:      msgBytes,
+				urgency:  webpush.UrgencyHigh,
+				cftarget: channel.NameCasefolded(),
+				time:     msg.Time,
+			})
 		}
-		member.dispatchPushMessage(pushMessage{
-			msg:      msgBytes,
-			urgency:  webpush.UrgencyHigh,
-			cftarget: channel.NameCasefolded(),
-			time:     msg.Time,
-		})
+	}
+}
+
+func (channel *Channel) loadMsgid(config *Config, msgid string) (item history.Item, err error) {
+	status, _, _, _ := channel.historyStatus(config)
+	switch status {
+	case HistoryEphemeral:
+		return channel.history.LoadMsgid(msgid)
+	case HistoryPersistent:
+		var chname string
+		chname, item, err = channel.server.historyDB.LoadMsgid(msgid)
+		if err == nil {
+			if chname != channel.NameCasefolded() {
+				err = history.ErrNotFound
+			}
+		}
+		return
+	default:
+		err = history.ErrNotFound
+		return
 	}
 }
 

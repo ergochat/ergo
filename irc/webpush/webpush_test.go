@@ -32,11 +32,14 @@ func TestBuildPushMessage(t *testing.T) {
 		panic(err)
 	}
 
-	lineBytes, err := MakePushMessage("PRIVMSG", "shivaram!~u@kca7nfgniet7q.irc", "shivaram", "#redacted", utils.SplitMessage{
-		Message: "[redacted message contents]",
-		Msgid:   "t8st5bb4b9qhed3zs3pwspinca",
-		Time:    now,
-	})
+	lineBytes, err := MakePushMessage("PRIVMSG", "shivaram!~u@kca7nfgniet7q.irc", "shivaram", "#redacted",
+		utils.SplitMessage{
+			Message: "[redacted message contents]",
+			Msgid:   "t8st5bb4b9qhed3zs3pwspinca",
+			Time:    now,
+		},
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

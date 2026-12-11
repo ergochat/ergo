@@ -87,22 +87,39 @@ func DecodeSubscriptionKeys(keysParam string) (keys webpush.Keys, err error) {
 	return webpush.DecodeSubscriptionKeys(auth, p256)
 }
 
+var tagWhitelist = []string{
+	"+reply",
+	"+draft/react",
+	"+react",
+	"+draft/unreact",
+	"+unreact",
+}
+
 // MakePushMessage serializes a utils.SplitMessage as a web push message (the args are in
 // logical order)
-func MakePushMessage(command, nuh, accountName, target string, msg utils.SplitMessage) ([]byte, error) {
-	var messageForPush string
-	if msg.Is512() {
-		messageForPush = msg.Message
+func MakePushMessage(command, nuh, accountName, target string, msg utils.SplitMessage, clientOnlyTags map[string]string) ([]byte, error) {
+	var pushMessage ircmsg.Message
+	if command == "TAGMSG" {
+		pushMessage = ircmsg.MakeMessage(nil, nuh, command, target)
 	} else {
-		messageForPush = msg.Split[0].Message
+		var messageForPush string
+		if msg.Is512() {
+			messageForPush = msg.Message
+		} else {
+			messageForPush = msg.Split[0].Message
+		}
+		pushMessage = ircmsg.MakeMessage(nil, nuh, command, target, messageForPush)
 	}
-
-	pushMessage := ircmsg.MakeMessage(nil, nuh, command, target, messageForPush)
 	pushMessage.SetTag("time", msg.Time.Format(utils.IRCv3TimestampFormat))
 	pushMessage.SetTag("msgid", msg.Msgid)
 	// "*" is canonical for the unset form of the unfolded account name, but check both:
 	if accountName != "*" && accountName != "" {
 		pushMessage.SetTag("account", accountName)
+	}
+	for _, tagName := range tagWhitelist {
+		if value, ok := clientOnlyTags[tagName]; ok {
+			pushMessage.SetTag(tagName, value)
+		}
 	}
 
 	return MakePushLine(pushMessage)

@@ -799,6 +799,7 @@ type Config struct {
 		MaxSubscriptions int `yaml:"max-subscriptions"`
 		Expiration       custime.Duration
 		vapidKeys        *webpush.VAPIDKeys
+		SendReplies      bool `yaml:"send-replies"`
 	} `yaml:"webpush"`
 
 	Filename string
