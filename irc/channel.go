@@ -1018,10 +1018,11 @@ func (channel *Channel) playJoinForSession(session *Session) {
 	sessionRb := NewResponseBuffer(session)
 	details := client.Details()
 	chname := channel.Name()
+	isBot := client.HasMode(modes.Bot)
 	if session.capabilities.Has(caps.ExtendedJoin) {
-		sessionRb.Add(nil, details.nickMask, "JOIN", chname, details.accountName, details.realname)
+		sessionRb.AddFromClient(time.Time{}, "", details.nickMask, details.accountName, isBot, nil, "JOIN", chname, details.accountName, details.realname)
 	} else {
-		sessionRb.Add(nil, details.nickMask, "JOIN", chname)
+		sessionRb.AddFromClient(time.Time{}, "", details.nickMask, details.accountName, isBot, nil, "JOIN", chname)
 	}
 	if session.capabilities.Has(caps.ReadMarker) {
 		chcfname := channel.NameCasefolded()
