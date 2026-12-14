@@ -1939,7 +1939,12 @@ func listHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	nick := client.Nick()
 	rplList := func(channel *Channel) {
 		members, name, topic := channel.listData()
-		rb.Add(nil, client.server.name, RPL_LIST, nick, name, strconv.Itoa(members), topic)
+		rb.Add(nil, server.name, RPL_LIST, nick, name, strconv.Itoa(members), topic)
+	}
+
+	if config.Server.Compatibility.RplListStart {
+		// sic in RFC1459:
+		rb.Add(nil, server.name, RPL_LISTSTART, nick, "Channel", "Users  Name")
 	}
 
 	clientIsOp := client.HasRoleCapabs("sajoin")
@@ -1968,7 +1973,7 @@ func listHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			}
 		}
 	}
-	rb.Add(nil, server.name, RPL_LISTEND, client.nick, client.t("End of LIST"))
+	rb.Add(nil, server.name, RPL_LISTEND, nick, client.t("End of LIST"))
 	return false
 }
 

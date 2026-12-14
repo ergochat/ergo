@@ -647,6 +647,7 @@ type Config struct {
 			SendUnprefixedSasl bool  `yaml:"send-unprefixed-sasl"`
 			AllowTruncation    *bool `yaml:"allow-truncation"`
 			allowTruncation    bool
+			RplListStart       bool `yaml:"rpl-liststart"`
 		}
 		isupport                 isupport.List
 		IPLimits                 connection_limits.LimiterConfig `yaml:"ip-limits"`

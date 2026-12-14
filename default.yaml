@@ -265,6 +265,12 @@ server:
         # when unset.)
         allow-truncation: false
 
+        # 321 RPL_LISTSTART is optional at the beginning of the LIST response,
+        # and as per Modern, "clients MUST NOT depend on receiving it." Set this
+        # for compatibility with unpatchable legacy clients who would otherwise
+        # misinterpret the response.
+        rpl-liststart: false
+
     # IP-based DoS protection
     ip-limits:
         # whether to limit the total number of concurrent connections per IP/CIDR
