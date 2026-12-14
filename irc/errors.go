@@ -16,7 +16,7 @@ import (
 // Runtime Errors
 var (
 	errAccountAlreadyRegistered       = errors.New(`Account already exists`)
-	errAccountAlreadyUnregistered     = errors.New(`That account name was registered previously and can't be reused`)
+	errAccountAlreadyUnregistered     = errors.New(`That account name is reserved because it was registered before and can't be reused`)
 	errAccountAlreadyVerified         = errors.New(`Account is already verified`)
 	errAccountCantDropPrimaryNick     = errors.New("Can't unreserve primary nickname")
 	errAccountCreation                = errors.New("Account could not be created")
@@ -76,7 +76,7 @@ var (
 	errRegisteredOnly                 = errors.New("Cannot join registered-only channel without an account")
 	errValidEmailRequired             = errors.New("A valid email address is required for account registration")
 	errInvalidAccountRename           = errors.New("Account renames can only change the casefolding of the account name")
-	errNameReserved                   = errors.New(`Name reserved due to a prior registration`)
+	errNameReserved                   = errors.New(`That name is already reserved by another account`)
 	errInvalidBearerTokenType         = errors.New("invalid bearer token type")
 )
 
