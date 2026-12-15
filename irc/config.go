@@ -800,7 +800,11 @@ type Config struct {
 		MaxSubscriptions int `yaml:"max-subscriptions"`
 		Expiration       custime.Duration
 		vapidKeys        *webpush.VAPIDKeys
-		SendReplies      bool `yaml:"send-replies"`
+		Tags             struct {
+			SendReplies      bool     `yaml:"send-replies"`
+			DMWhitelist      []string `yaml:"dm-whitelist"`
+			ChannelWhitelist []string `yaml:"channel-whitelist"`
+		} `yaml:"tags"`
 	} `yaml:"webpush"`
 
 	Filename string

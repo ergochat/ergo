@@ -1194,6 +1194,19 @@ webpush:
     # by the client reconnecting to IRC. we also detect whether the client is no longer
     # successfully receiving push messages.
     expiration: 14d
+    tags:
+        # include messages sent as replies (the +reply client-only tag) to the user,
+        # including reactions (the +draft/react client-only tag):
+        send-replies: false
+        # Direct messages containing these tags will be pushed to the recipient,
+        # and the tag will be included in the pushed message:
+        dm-whitelist:
+            # - "+draft/videocall"
+        # these tags will be included in pushed channel messages (but by themselves,
+        # they do not cause the message to be pushed; only highlights and replies
+        # can do that)
+        channel-whitelist:
+            # - "+example.com/example"
 
 # HTTP API. we strongly recommend leaving this disabled unless you have a specific
 # need for it.

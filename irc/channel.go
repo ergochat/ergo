@@ -1397,7 +1397,7 @@ func (channel *Channel) SendSplitMessage(command string, minPrefixMode modes.Mod
 
 	var cache MessageCache
 	cache.InitializeSplitMessage(channel.server, details.nickMask, details.accountName, isBot, clientOnlyTags, command, chname, message)
-	isWebPushEligible := messageIsWebpushEligible(config, histType, clientOnlyTags)
+	isWebPushEligible := messageIsWebpushEligible(config, histType, false, clientOnlyTags)
 	for _, member := range channel.Members() {
 		if minPrefixMode != modes.Mode(0) && !channel.ClientIsAtLeast(member, minPrefixMode) {
 			// STATUSMSG or OpModerated
@@ -1437,7 +1437,7 @@ func (channel *Channel) SendSplitMessage(command string, minPrefixMode modes.Mod
 }
 
 func (channel *Channel) dispatchWebPush(config *Config, client *Client, command, nuh, accountName, chname string, msg utils.SplitMessage, clientOnlyTags map[string]string) {
-	msgBytes, err := webpush.MakePushMessage(command, nuh, accountName, chname, msg, clientOnlyTags)
+	msgBytes, err := webpush.MakePushMessage(command, nuh, accountName, chname, msg, clientOnlyTags, config.WebPush.Tags.ChannelWhitelist)
 	if err != nil {
 		channel.server.logger.Error("internal", "can't serialize push message", err.Error())
 		return
@@ -1445,7 +1445,7 @@ func (channel *Channel) dispatchWebPush(config *Config, client *Client, command,
 	messageText := strings.ToLower(msg.CombinedValue())
 
 	var replyAccount string
-	if config.WebPush.SendReplies {
+	if config.WebPush.Tags.SendReplies {
 		if replyMsgid, ok := clientOnlyTags["+reply"]; ok {
 			if item, err := channel.loadMsgid(config, replyMsgid); err == nil {
 				if item.AccountName != "*" {

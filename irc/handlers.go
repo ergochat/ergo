@@ -2609,19 +2609,18 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 		}
 
 		config := server.Config()
-		if !config.History.Enabled {
-			return
+		if config.History.Enabled {
+			item := history.Item{
+				Type:    histType,
+				Message: message,
+				Tags:    tags,
+				IsBot:   isBot,
+			}
+			client.addHistoryItem(user, item, &details, &tDetails, config)
 		}
-		item := history.Item{
-			Type:    histType,
-			Message: message,
-			Tags:    tags,
-			IsBot:   isBot,
-		}
-		client.addHistoryItem(user, item, &details, &tDetails, config)
 
-		if messageIsWebpushEligible(config, histType, tags) && user.hasPushSubscriptions() && client != user {
-			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message, tags)
+		if messageIsWebpushEligible(config, histType, true, tags) && user.hasPushSubscriptions() && client != user {
+			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message, tags, config.WebPush.Tags.DMWhitelist)
 			if err == nil {
 				user.dispatchPushMessage(pushMessage{
 					msg:      pushMsgBytes,
@@ -2636,7 +2635,7 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 	}
 }
 
-func messageIsWebpushEligible(config *Config, histType history.ItemType, clientOnlyTags map[string]string) bool {
+func messageIsWebpushEligible(config *Config, histType history.ItemType, dm bool, clientOnlyTags map[string]string) bool {
 	if !config.WebPush.Enabled {
 		return false
 	}
@@ -2644,9 +2643,18 @@ func messageIsWebpushEligible(config *Config, histType history.ItemType, clientO
 	case history.Privmsg, history.Notice:
 		return true
 	case history.Tagmsg:
-		if config.WebPush.SendReplies {
-			return utils.MapContains(clientOnlyTags, "+reply") &&
-				(utils.MapContains(clientOnlyTags, "+draft/react") || utils.MapContains(clientOnlyTags, "+react"))
+		if config.WebPush.Tags.SendReplies {
+			if utils.MapContains(clientOnlyTags, "+reply") &&
+				(utils.MapContains(clientOnlyTags, "+draft/react") || utils.MapContains(clientOnlyTags, "+react")) {
+				return true
+			}
+		}
+		if dm {
+			for _, tag := range config.WebPush.Tags.DMWhitelist {
+				if _, ok := clientOnlyTags[tag]; ok {
+					return true
+				}
+			}
 		}
 		return false
 	default:
