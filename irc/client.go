@@ -1718,6 +1718,14 @@ func (client *Client) Uninvite(casefoldedChannel string) {
 
 // Checks that the client was invited to join a given channel
 func (client *Client) CheckInvited(casefoldedChannel string, createdTime time.Time) (invited bool) {
+	return client.checkInvited(casefoldedChannel, createdTime, true)
+}
+
+func (client *Client) HasInvite(casefoldedChannel string, createdTime time.Time) (invited bool) {
+	return client.checkInvited(casefoldedChannel, createdTime, false)
+}
+
+func (client *Client) checkInvited(casefoldedChannel string, createdTime time.Time, consume bool) (invited bool) {
 	config := client.server.Config()
 	expTime := time.Duration(config.Channels.InviteExpiration)
 	now := time.Now().UTC()
@@ -1726,7 +1734,7 @@ func (client *Client) CheckInvited(casefoldedChannel string, createdTime time.Ti
 	defer client.stateMutex.Unlock()
 
 	curInvite, ok := client.invitedTo[casefoldedChannel]
-	if ok {
+	if ok && consume {
 		// joining an invited channel "uses up" your invite, so you can't rejoin on kick
 		delete(client.invitedTo, casefoldedChannel)
 	}

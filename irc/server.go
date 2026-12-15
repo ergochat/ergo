@@ -1197,13 +1197,15 @@ func (server *Server) GetHistorySequence(providedChannel *Channel, client *Clien
 	}
 	var joinTimeCutoff time.Time
 	if channel != nil {
-		if present, cutoff := channel.joinTimeCutoff(client); present {
-			joinTimeCutoff = cutoff
-		} else {
-			err = errInsufficientPrivs
-			return
-		}
+		var present bool
+		present, joinTimeCutoff = channel.joinTimeCutoff(client)
 		status, _, target, restriction = channel.historyStatus(config)
+		if !present {
+			if restriction == HistoryCutoffJoinTime || !channel.nonmemberCanQueryHistory(client, config) {
+				err = errInsufficientPrivs
+				return
+			}
+		}
 		switch status {
 		case HistoryEphemeral:
 			hist = &channel.history
