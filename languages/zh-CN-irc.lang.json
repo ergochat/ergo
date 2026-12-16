@@ -53,7 +53,7 @@
   "I have %[1]d clients and %[2]d servers": "我有%[1]d用户和%[2]d服务器",
   "Insufficient oper privs": "没有足够的管理员权限",
   "Invalid CAP subcommand": "无效CAP子命令",
-  "Language preferences have been set": "语言参数未设置",
+  "Language preferences have been set": "语言偏好已设置",
   "MOTD File is missing": "MOTD文件丢失",
   "Malformed username": "用户名错误",
   "Mask isn't valid": "标识无效",
