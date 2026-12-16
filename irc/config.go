@@ -2026,7 +2026,9 @@ func (config *Config) generateISupport() (err error) {
 
 	for key, value := range config.Server.AdditionalISupport {
 		if !isupport.Contains(key) {
-			isupport.Add(key, value)
+			if err := isupport.AddEscaped(key, value); err != nil {
+				return fmt.Errorf("invalid additional-isupport entry `%s`: %w", key, err)
+			}
 		}
 	}
 
