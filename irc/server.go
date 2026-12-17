@@ -778,6 +778,10 @@ func (server *Server) applyConfig(config *Config) (err error) {
 			return fmt.Errorf("Cannot change override-services-hostname after launching the server, rehash aborted")
 		} else if !oldConfig.Datastore.MySQL.Enabled && config.Datastore.MySQL.Enabled {
 			return fmt.Errorf("Cannot enable MySQL after launching the server, rehash aborted")
+		} else if !oldConfig.Datastore.PostgreSQL.Enabled && config.Datastore.PostgreSQL.Enabled {
+			return fmt.Errorf("Cannot enable PostgreSQL after launching the server, rehash aborted")
+		} else if !oldConfig.Datastore.SQLite.Enabled && config.Datastore.SQLite.Enabled {
+			return fmt.Errorf("Cannot enable SQLite after launching the server, rehash aborted")
 		} else if oldConfig.Server.MaxLineLen != config.Server.MaxLineLen {
 			return fmt.Errorf("Cannot change max-line-len after launching the server, rehash aborted")
 		} else if oldConfig.Server.IdleTimeouts != config.Server.IdleTimeouts {
