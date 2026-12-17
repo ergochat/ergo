@@ -1177,6 +1177,8 @@ history:
         whitelist:
             - "+draft/react"
             - "+react"
+            - "+draft/unreact"
+            - "+unreact"
 
         # if `default` is true, don't store TAGMSG containing any of these tags:
         #blacklist:
