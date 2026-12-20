@@ -169,7 +169,7 @@ type Session struct {
 	client *Client
 
 	// operator block granted by an external authenticator, applied on registration
-	authenticatorOper *Oper
+	authenticatorOper string
 
 	connID string // identifies the connection in debug logs
 
@@ -1745,21 +1745,26 @@ func (client *Client) attemptAutoOper(session *Session) {
 	if client.HasMode(modes.Operator) {
 		return
 	}
-	if session.authenticatorOper != nil && client.LoggedIntoAccount() {
-		rb := NewResponseBuffer(session)
-		applyOper(client, session.authenticatorOper, rb)
-		rb.Send(true)
-		return
+	if session.authenticatorOper != "" && client.LoggedIntoAccount() {
+		if operName, err := CasefoldName(session.authenticatorOper); err == nil {
+			config := client.server.Config()
+			if oper := config.operators[operName]; oper != nil && oper.Auto {
+				rb := NewResponseBuffer(session)
+				applyOper(client, oper, rb)
+				rb.Send(true)
+				return
+			}
+		}
+		client.server.logger.Warning("opers", "operator from external auth invalid for auto-oper", session.authenticatorOper)
 	}
-	if session.certfp == "" {
-		return
-	}
-	for _, oper := range client.server.Config().operators {
-		if oper.Auto && oper.Pass == nil && oper.Certfp != "" && oper.Certfp == session.certfp {
-			rb := NewResponseBuffer(session)
-			applyOper(client, oper, rb)
-			rb.Send(true)
-			return
+	if session.certfp != "" {
+		for _, oper := range client.server.Config().operators {
+			if oper.Auto && oper.Pass == nil && oper.Certfp != "" && oper.Certfp == session.certfp {
+				rb := NewResponseBuffer(session)
+				applyOper(client, oper, rb)
+				rb.Send(true)
+				return
+			}
 		}
 	}
 }

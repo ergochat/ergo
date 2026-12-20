@@ -1594,15 +1594,12 @@ func (am *AccountManager) setAuthenticatorOper(client *Client, name string) {
 	if name == "" || client.registered {
 		return
 	}
-	cfname, err := CasefoldName(name)
-	oper := am.server.Config().operators[cfname]
-	if err != nil || oper == nil || !oper.Auto {
-		am.server.logger.Warning("opers", "authenticator named an operator block that does not exist or is not auto", name)
+	sessions := client.Sessions()
+	if len(sessions) != 1 {
+		am.server.logger.Error("internal", "external oper but the client has multiple sessions", client.Nick(), strconv.Itoa(len(sessions)))
 		return
 	}
-	for _, session := range client.Sessions() {
-		session.authenticatorOper = oper
-	}
+	sessions[0].authenticatorOper = name
 }
 
 // AllNicks returns the uncasefolded nicknames for all accounts, including additional (grouped) nicks.
