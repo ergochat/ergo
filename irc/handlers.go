@@ -1503,12 +1503,12 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		return false
 	}
 
-	var joinLimit int
+	var targmax int
 	config := server.Config()
 	if !hasIssuedJoin {
-		joinLimit = max(config.Limits.Targmax.Join, config.Limits.Targmax.Autojoin)
+		targmax = max(config.Limits.Targmax.Join, config.Limits.Targmax.Autojoin)
 	} else {
-		joinLimit = config.Limits.Targmax.Join
+		targmax = config.Limits.Targmax.Join
 	}
 
 	// handle regular JOINs
@@ -1519,7 +1519,8 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	}
 
 	for i, name := range channels {
-		if i >= joinLimit {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(name), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "JOIN", targmax))
 			break
 		}
 		if name == "" {
@@ -2479,8 +2480,12 @@ func messageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 	}
 
 	config := server.Config()
+	targmax := config.Limits.Targmax.Privmsg
 	for i, targetString := range targets {
-		if i >= config.Limits.Targmax.Privmsg {
+		if i >= targmax {
+			if histType != history.Notice {
+				rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(targetString), fmt.Sprintf(client.t("Command %s takes at most %d targets"), msg.Command, targmax))
+			}
 			break
 		}
 
@@ -2855,13 +2860,19 @@ func partHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		reason = msg.Params[1]
 	}
 
-	for _, chname := range channels {
+	config := server.Config()
+	targmax := config.Limits.Targmax.Join
+	for i, chname := range channels {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(chname), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "PART", targmax))
+			break
+		}
 		if chname == "" {
 			continue // #679
 		}
 		err := server.channels.Part(client, chname, reason, rb)
 		if err == errNoSuchChannel {
-			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(chname), client.t("No such channel"))
+			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(chname), client.t("No such channel"))
 		}
 	}
 	return false

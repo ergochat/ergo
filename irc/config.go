@@ -1335,13 +1335,13 @@ func LoadConfig(filename string) (config *Config, err error) {
 		config.Limits.RegistrationMessages = 1024
 	}
 	// #2505: restore original target limits when these are unset
-	if config.Limits.Targmax.Privmsg == 0 {
+	if config.Limits.Targmax.Privmsg <= 0 {
 		config.Limits.Targmax.Privmsg = 4
 	}
-	if config.Limits.Targmax.Join == 0 {
+	if config.Limits.Targmax.Join <= 0 {
 		config.Limits.Targmax.Join = 256 // unlimited
 	}
-	if config.Limits.Targmax.Autojoin == 0 {
+	if config.Limits.Targmax.Autojoin <= 0 {
 		config.Limits.Targmax.Autojoin = 256
 	}
 	if config.Server.MaxLineLen < DefaultMaxLineLen {
