@@ -658,6 +658,9 @@ accounts:
         # omit for auth method `none`; required for auth method `client_secret_basic`:
         client-id: "ergo"
         client-secret: "4TA0I7mJ3fUUcW05KJiODg"
+        # optional: a string field of the introspection response that names an operator
+        # block (with `auto: true`) to grant to the user when they connect:
+        #oper-claim: "irc_oper"
 
     # support for login via JWT bearer tokens
     jwt-auth:
@@ -802,6 +805,9 @@ opers:
         #certfp: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
         # if 'auto' is set (and no password hash is set), operator permissions will be
         # granted automatically as soon as you connect with the right fingerprint.
+        # 'auto' also lets an external authenticator grant this block when you log in,
+        # whether or not a password is set: an auth-script can name it in the `oper`
+        # field of its output, and OAuth2 introspection in the field named by `oper-claim`.
         #auto: true
 
     # example of a moderator named 'alice'

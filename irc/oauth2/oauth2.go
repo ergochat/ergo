@@ -10,11 +10,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
+
+const maxIntrospectionResponseSize = 1 << 20
 
 var (
 	ErrAuthDisabled = fmt.Errorf("OAuth 2.0 authentication is disabled")
@@ -33,6 +36,9 @@ type OAuth2BearerConfig struct {
 	// omit for `none`, required for `client_secret_basic`
 	ClientID     string `yaml:"client-id"`
 	ClientSecret string `yaml:"client-secret"`
+	// name of a string field in the introspection response that names an operator
+	// block (with `auto: true`) to grant on registration
+	OperClaim string `yaml:"oper-claim"`
 }
 
 func (o *OAuth2BearerConfig) Postprocess() error {
@@ -51,9 +57,9 @@ func (o *OAuth2BearerConfig) Postprocess() error {
 	return nil
 }
 
-func (o *OAuth2BearerConfig) Introspect(ctx context.Context, token string) (username string, err error) {
+func (o *OAuth2BearerConfig) Introspect(ctx context.Context, token string) (username, oper string, err error) {
 	if !o.Enabled {
-		return "", ErrAuthDisabled
+		return "", "", ErrAuthDisabled
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, o.IntrospectionTimeout)
@@ -66,7 +72,7 @@ func (o *OAuth2BearerConfig) Introspect(ctx context.Context, token string) (user
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.IntrospectionURL, reqBody)
 	if err != nil {
-		return "", fmt.Errorf("failed to create OAuth 2.0 introspection request: %w", err)
+		return "", "", fmt.Errorf("failed to create OAuth 2.0 introspection request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -77,29 +83,41 @@ func (o *OAuth2BearerConfig) Introspect(ctx context.Context, token string) (user
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("failed to send OAuth 2.0 introspection request: %v", err)
+		return "", "", fmt.Errorf("failed to send OAuth 2.0 introspection request: %v", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("OAuth 2.0 introspection error: %v", resp.Status)
+		return "", "", fmt.Errorf("OAuth 2.0 introspection error: %v", resp.Status)
 	}
 
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIntrospectionResponseSize))
+	if err != nil {
+		return "", "", fmt.Errorf("failed to read OAuth 2.0 introspection response: %v", err)
+	}
 	var data oauth2Introspection
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return "", fmt.Errorf("failed to decode OAuth 2.0 introspection response: %v", err)
+	if err := json.Unmarshal(body, &data); err != nil {
+		return "", "", fmt.Errorf("failed to decode OAuth 2.0 introspection response: %v", err)
 	}
 
 	if !data.Active {
-		return "", ErrInvalidToken
+		return "", "", ErrInvalidToken
 	}
 	if data.Username == "" {
 		// We really need the username here, otherwise an OAuth 2.0 user can
 		// impersonate any other user.
-		return "", fmt.Errorf("missing username in OAuth 2.0 introspection response")
+		return "", "", fmt.Errorf("missing username in OAuth 2.0 introspection response")
 	}
 
-	return data.Username, nil
+	if o.OperClaim != "" {
+		var claims map[string]json.RawMessage
+		if err := json.Unmarshal(body, &claims); err == nil {
+			// a claim that is absent or not a string grants nothing
+			json.Unmarshal(claims[o.OperClaim], &oper)
+		}
+	}
+
+	return data.Username, oper, nil
 }
 
 type oauth2Introspection struct {

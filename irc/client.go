@@ -168,6 +168,9 @@ const (
 type Session struct {
 	client *Client
 
+	// operator block granted by an external authenticator, applied on registration
+	authenticatorOper *Oper
+
 	connID string // identifies the connection in debug logs
 
 	deviceID string
@@ -1735,10 +1738,20 @@ func (client *Client) CheckInvited(casefoldedChannel string, createdTime time.Ti
 	return
 }
 
-// Implements auto-oper by certfp (scans for an auto-eligible operator block that matches
+// Implements auto-oper, either with the operator block that an external authenticator
+// granted at login, or by certfp (scans for an auto-eligible operator block that matches
 // the client's cert, then applies it).
 func (client *Client) attemptAutoOper(session *Session) {
-	if session.certfp == "" || client.HasMode(modes.Operator) {
+	if client.HasMode(modes.Operator) {
+		return
+	}
+	if session.authenticatorOper != nil && client.LoggedIntoAccount() {
+		rb := NewResponseBuffer(session)
+		applyOper(client, session.authenticatorOper, rb)
+		rb.Send(true)
+		return
+	}
+	if session.certfp == "" {
 		return
 	}
 	for _, oper := range client.server.Config().operators {
