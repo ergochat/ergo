@@ -38,6 +38,14 @@ import (
 	"github.com/ergochat/ergo/irc/webpush"
 )
 
+const (
+	// maxLastArgLength is used to limit the length of joined final parameters
+	// that can be wrapped over multiple lines (e.g. MONITOR lists). this saves us
+	// from having to do byte math on individual responses. very long server names
+	// might break this:
+	maxLastArgLength = 400
+)
+
 var (
 	endOfPaginationTag = map[string]string{
 		caps.ChathistoryEndOfPaginationTag: "",
@@ -1479,6 +1487,9 @@ func isupportHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 
 // JOIN <channel>{,<channel>} [<key>{,<key>}]
 func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
+	hasIssuedJoin := rb.session.hasIssuedJoin
+	rb.session.hasIssuedJoin = true
+
 	// #1417: allow `JOIN 0` with a confirmation code
 	if msg.Params[0] == "0" {
 		expectedCode := utils.ConfirmationCode("", rb.session.ctime)
@@ -1492,6 +1503,14 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		return false
 	}
 
+	var joinLimit int
+	config := server.Config()
+	if !hasIssuedJoin {
+		joinLimit = max(config.Limits.Targmax.Join, config.Limits.Targmax.Autojoin)
+	} else {
+		joinLimit = config.Limits.Targmax.Join
+	}
+
 	// handle regular JOINs
 	channels := strings.Split(msg.Params[0], ",")
 	var keys []string
@@ -1500,6 +1519,9 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	}
 
 	for i, name := range channels {
+		if i >= joinLimit {
+			break
+		}
 		if name == "" {
 			continue // #679
 		}
@@ -2456,13 +2478,12 @@ func messageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 		return false
 	}
 
+	config := server.Config()
 	for i, targetString := range targets {
-		// max of four targets per privmsg
-		if i == maxTargets {
+		if i >= config.Limits.Targmax.Privmsg {
 			break
 		}
 
-		config := server.Config()
 		if config.isRelaymsgIdentifier(targetString) {
 			if histType == history.Privmsg {
 				rb.Add(nil, server.name, ERR_NOSUCHNICK, client.Nick(), targetString, client.t("Relayed users cannot receive private messages"))
@@ -4228,6 +4249,10 @@ func operStatusVisible(client, target *Client, hasPrivs bool) bool {
 	return !targetOper.Hidden
 }
 
+const (
+	userhostTargmax = 10
+)
+
 // USERHOST <nickname>{ <nickname>}
 func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	hasPrivs := client.HasMode(modes.Operator)
@@ -4236,7 +4261,7 @@ func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 	var tl utils.TokenLineBuilder
 	tl.Initialize(maxLastArgLength, " ")
 	for i, nickname := range msg.Params {
-		if i >= 10 {
+		if i >= userhostTargmax {
 			break
 		}
 

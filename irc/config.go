@@ -548,7 +548,12 @@ type Limits struct {
 	TopicLen             int `yaml:"topiclen"`
 	WhowasEntries        int `yaml:"whowas-entries"`
 	RegistrationMessages int `yaml:"registration-messages"`
-	Multiline            struct {
+	Targmax              struct {
+		Privmsg  int `yaml:"privmsg"`
+		Join     int `yaml:"join"`
+		Autojoin int `yaml:"autojoin"`
+	} `yaml:"targmax"`
+	Multiline struct {
 		MaxBytes int `yaml:"max-bytes"`
 		MaxLines int `yaml:"max-lines"`
 	}
@@ -1329,6 +1334,16 @@ func LoadConfig(filename string) (config *Config, err error) {
 	if config.Limits.RegistrationMessages == 0 {
 		config.Limits.RegistrationMessages = 1024
 	}
+	// #2505: restore original target limits when these are unset
+	if config.Limits.Targmax.Privmsg == 0 {
+		config.Limits.Targmax.Privmsg = 4
+	}
+	if config.Limits.Targmax.Join == 0 {
+		config.Limits.Targmax.Join = 256 // unlimited
+	}
+	if config.Limits.Targmax.Autojoin == 0 {
+		config.Limits.Targmax.Autojoin = 256
+	}
 	if config.Server.MaxLineLen < DefaultMaxLineLen {
 		config.Server.MaxLineLen = DefaultMaxLineLen
 	}
@@ -1949,9 +1964,6 @@ func (config *Config) isRelaymsgIdentifier(nick string) bool {
 
 // setISupport sets up our RPL_ISUPPORT reply.
 func (config *Config) generateISupport() (err error) {
-	maxTargetsString := strconv.Itoa(maxTargets)
-
-	// add RPL_ISUPPORT tokens
 	isupport := &config.Server.isupport
 	isupport.Initialize()
 	isupport.Add("AWAYLEN", strconv.Itoa(config.Limits.AwayLen))
@@ -1985,7 +1997,8 @@ func (config *Config) generateISupport() (err error) {
 	isupport.Add("INVEX", "")
 	isupport.Add("KICKLEN", strconv.Itoa(config.Limits.KickLen))
 	isupport.Add("MAXLIST", fmt.Sprintf("beI:%s", strconv.Itoa(config.Limits.ChanListModes)))
-	isupport.Add("MAXTARGETS", maxTargetsString)
+	privmsgTargmax := config.Limits.Targmax.Privmsg
+	isupport.Add("MAXTARGETS", strconv.Itoa(privmsgTargmax))
 	isupport.Add("MSGREFTYPES", "msgid,timestamp")
 	isupport.Add("MODES", "")
 	isupport.Add("MONITOR", strconv.Itoa(config.Limits.MonitorEntries))
@@ -1999,7 +2012,14 @@ func (config *Config) generateISupport() (err error) {
 	isupport.Add("SAFELIST", "")
 	isupport.Add("SAFERATE", "")
 	isupport.Add("STATUSMSG", "~&@%+")
-	isupport.Add("TARGMAX", fmt.Sprintf("NAMES:1,LIST:1,KICK:,WHOIS:1,USERHOST:10,PRIVMSG:%s,TAGMSG:%s,NOTICE:%s,MONITOR:%d", maxTargetsString, maxTargetsString, maxTargetsString, config.Limits.MonitorEntries))
+	joinTargmax := config.Limits.Targmax.Join
+	isupport.Add(
+		"TARGMAX",
+		fmt.Sprintf(
+			"NAMES:1,LIST:1,KICK:,WHOIS:1,USERHOST:%d,PRIVMSG:%d,TAGMSG:%d,NOTICE:%d,JOIN:%d,PART:%d,MONITOR:%d",
+			userhostTargmax, privmsgTargmax, privmsgTargmax, privmsgTargmax, joinTargmax, joinTargmax, config.Limits.MonitorEntries,
+		),
+	)
 	isupport.Add("TOPICLEN", strconv.Itoa(config.Limits.TopicLen))
 	if config.Server.Casemapping == i18n.CasemappingPRECIS {
 		isupport.Add("UTF8MAPPING", precisUTF8MappingToken)

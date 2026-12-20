@@ -108,7 +108,7 @@ server:
     # channel names, account names, etc.), and how they are normalized for case.
     # the recommended default is 'ascii' (traditional ASCII-only identifiers).
     # the other options are 'precis', which allows UTF8 identifiers that are "sane"
-    # (according to UFC 8265), with additional mitigations for homoglyph attacks,
+    # (according to RFC 8265), with additional mitigations for homoglyph attacks,
     # 'permissive', which allows identifiers containing unusual characters like
     # emoji, at the cost of increased vulnerability to homoglyph attacks and potential
     # client compatibility problems, and the legacy mappings 'rfc1459' and
@@ -918,7 +918,7 @@ languages:
     # which directory contains our language files
     path: languages
 
-# limits - these need to be the same across the network
+# limits on field lengths and data size
 limits:
     # nicklen is the max nick length allowed
     nicklen: 32
@@ -953,6 +953,17 @@ limits:
     # maximum number of messages to accept during registration (prevents
     # DoS / resource exhaustion attacks):
     registration-messages: 1024
+
+    # maximum number of targets accepted for multi-target commands (joined with `,`)
+    targmax:
+        # PRIVMSG, NOTICE, and TAGMSG
+        privmsg: 1
+        # JOIN and PART
+        join: 4
+        # as a special case, we allow joining a large number of channels on initial connect
+        # (many clients send a large multi-target JOIN to avoid fakelag, often without
+        # respecting the TARGMAX 005):
+        autojoin: 15
 
     # message length limits for the new multiline cap
     multiline:
