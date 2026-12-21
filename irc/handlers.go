@@ -3156,8 +3156,11 @@ func pongHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 func quitHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	reason := "Quit"
 	if len(msg.Params) > 0 {
-		reason += ": " + msg.Params[0]
+		if checkPolicyServerQuitMessage(server.Config(), rb.session, msg.Params[0]) {
+			reason += ": " + msg.Params[0]
+		}
 	}
+
 	client.Quit(reason, rb.session, rb)
 	return true
 }
