@@ -658,6 +658,9 @@ accounts:
         # omit for auth method `none`; required for auth method `client_secret_basic`:
         client-id: "ergo"
         client-secret: "4TA0I7mJ3fUUcW05KJiODg"
+        # optional: a string field of the introspection response that names an operator
+        # block (with `auto: true`) to grant to the user when they connect:
+        #oper-claim: "irc_oper"
 
     # support for login via JWT bearer tokens
     jwt-auth:
@@ -800,8 +803,15 @@ opers:
         # required to /OPER. if you comment out the password hash above, then you can
         # /OPER without a password.
         #certfp: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
-        # if 'auto' is set (and no password hash is set), operator permissions will be
-        # granted automatically as soon as you connect with the right fingerprint.
+
+        # 'auto' allows automatic granting of operator permissions on login, without
+        #  an explicit /OPER command:
+        #    * if a certfp is configured without a password, anyone connecting with
+        #      that certificate will gain operator status
+        #    * external authentication systems can grant operator status, ignoring
+        #      local certfp and password checks. an auth-script can send the operator
+        #      name in the `oper` field of the response, and OAuth2 introspection in
+        #      the field named by `oper-claim.
         #auto: true
 
     # example of a moderator named 'alice'

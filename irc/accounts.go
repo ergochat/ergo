@@ -1488,10 +1488,12 @@ func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName s
 	}
 
 	var account ClientAccount
+	var oper string
 
 	defer func() {
 		if err == nil {
 			am.Login(client, account)
+			am.setAuthenticatorOper(client, oper)
 		}
 	}()
 
@@ -1506,6 +1508,7 @@ func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName s
 			if output.AccountName != "" {
 				accountName = output.AccountName
 			}
+			oper = output.Oper
 			account, err = am.loadWithAutocreation(accountName, config.Accounts.AuthScript.Autocreate)
 			return
 		}
@@ -1537,11 +1540,11 @@ func (am *AccountManager) AuthenticateByOAuthBearer(client *Client, opts oauth2.
 		return &ThrottleError{remainingTime}
 	}
 
-	var username string
+	var username, oper string
 	if config.Accounts.AuthScript.Enabled && config.Accounts.OAuth2.AuthScript {
-		username, err = am.authenticateByOAuthBearerScript(client, config, opts)
+		username, oper, err = am.authenticateByOAuthBearerScript(client, config, opts)
 	} else {
-		username, err = config.Accounts.OAuth2.Introspect(context.Background(), opts.Token)
+		username, oper, err = config.Accounts.OAuth2.Introspect(context.Background(), opts.Token)
 	}
 	if err != nil {
 		return err
@@ -1550,6 +1553,7 @@ func (am *AccountManager) AuthenticateByOAuthBearer(client *Client, opts oauth2.
 	account, err := am.loadWithAutocreation(username, config.Accounts.OAuth2.Autocreate)
 	if err == nil {
 		am.Login(client, account)
+		am.setAuthenticatorOper(client, oper)
 	}
 	return err
 }
@@ -1569,18 +1573,33 @@ func (am *AccountManager) AuthenticateByJWT(client *Client, token string) (err e
 	return err
 }
 
-func (am *AccountManager) authenticateByOAuthBearerScript(client *Client, config *Config, opts oauth2.OAuthBearerOptions) (username string, err error) {
+func (am *AccountManager) authenticateByOAuthBearerScript(client *Client, config *Config, opts oauth2.OAuthBearerOptions) (username, oper string, err error) {
 	output, err := CheckAuthScript(am.server.semaphores.AuthScript, config.Accounts.AuthScript.ScriptConfig,
 		AuthScriptInput{OAuthBearer: &opts, IP: client.IP().String()})
 
 	if err != nil {
 		am.server.logger.Error("internal", "failed shell auth invocation", err.Error())
-		return "", oauth2.ErrInvalidToken
+		return "", "", oauth2.ErrInvalidToken
 	} else if output.Success {
-		return output.AccountName, nil
+		return output.AccountName, output.Oper, nil
 	} else {
-		return "", oauth2.ErrInvalidToken
+		return "", "", oauth2.ErrInvalidToken
 	}
+}
+
+// setAuthenticatorOper records the operator block that an external authenticator
+// (auth-script or OAuth2 introspection) named for this login, to be applied when the
+// client completes registration. Only blocks with `auto: true` can be granted this way.
+func (am *AccountManager) setAuthenticatorOper(client *Client, name string) {
+	if name == "" || client.registered {
+		return
+	}
+	sessions := client.Sessions()
+	if len(sessions) != 1 {
+		am.server.logger.Error("internal", "external oper but the client has multiple sessions", client.Nick(), strconv.Itoa(len(sessions)))
+		return
+	}
+	sessions[0].authenticatorOper = name
 }
 
 // AllNicks returns the uncasefolded nicknames for all accounts, including additional (grouped) nicks.
