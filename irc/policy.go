@@ -212,7 +212,7 @@ func checkPolicyServerMessage(config *Config, details *ClientDetails, clientOnly
 	if !config.PolicyServer.Enabled {
 		return true
 	}
-	return rb.session.client.server.checkAndApplyPolicyServer(
+	ok = rb.session.client.server.checkAndApplyPolicyServer(
 		config,
 		PolicyRecord{
 			IP:             rb.session.IP().String(),
@@ -227,6 +227,9 @@ func checkPolicyServerMessage(config *Config, details *ClientDetails, clientOnly
 		rb,
 		blockedNumeric,
 	)
+	// refresh the message time since policy check introduces a macroscopic delay
+	message.Time = time.Now().UTC()
+	return ok
 }
 
 // denied NICK is fully rejected with ERR_ERRONEUSNICKNAME
