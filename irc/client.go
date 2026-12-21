@@ -205,6 +205,8 @@ type Session struct {
 
 	isupportSentPrereg bool
 
+	hasIssuedJoin bool
+
 	quitMessage string
 
 	awayMessage string

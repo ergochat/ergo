@@ -38,6 +38,14 @@ import (
 	"github.com/ergochat/ergo/irc/webpush"
 )
 
+const (
+	// maxLastArgLength is used to limit the length of joined final parameters
+	// that can be wrapped over multiple lines (e.g. MONITOR lists). this saves us
+	// from having to do byte math on individual responses. very long server names
+	// might break this:
+	maxLastArgLength = 400
+)
+
 var (
 	endOfPaginationTag = map[string]string{
 		caps.ChathistoryEndOfPaginationTag: "",
@@ -1479,6 +1487,9 @@ func isupportHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 
 // JOIN <channel>{,<channel>} [<key>{,<key>}]
 func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
+	hasIssuedJoin := rb.session.hasIssuedJoin
+	rb.session.hasIssuedJoin = true
+
 	// #1417: allow `JOIN 0` with a confirmation code
 	if msg.Params[0] == "0" {
 		expectedCode := utils.ConfirmationCode("", rb.session.ctime)
@@ -1492,6 +1503,14 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		return false
 	}
 
+	var targmax int
+	config := server.Config()
+	if !hasIssuedJoin {
+		targmax = max(config.Limits.Targmax.Join, config.Limits.Targmax.Autojoin)
+	} else {
+		targmax = config.Limits.Targmax.Join
+	}
+
 	// handle regular JOINs
 	channels := strings.Split(msg.Params[0], ",")
 	var keys []string
@@ -1500,6 +1519,10 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	}
 
 	for i, name := range channels {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(name), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "JOIN", targmax))
+			break
+		}
 		if name == "" {
 			continue // #679
 		}
@@ -2456,13 +2479,16 @@ func messageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 		return false
 	}
 
+	config := server.Config()
+	targmax := config.Limits.Targmax.Privmsg
 	for i, targetString := range targets {
-		// max of four targets per privmsg
-		if i == maxTargets {
+		if i >= targmax {
+			if histType != history.Notice {
+				rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(targetString), fmt.Sprintf(client.t("Command %s takes at most %d targets"), msg.Command, targmax))
+			}
 			break
 		}
 
-		config := server.Config()
 		if config.isRelaymsgIdentifier(targetString) {
 			if histType == history.Privmsg {
 				rb.Add(nil, server.name, ERR_NOSUCHNICK, client.Nick(), targetString, client.t("Relayed users cannot receive private messages"))
@@ -2834,13 +2860,19 @@ func partHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		reason = msg.Params[1]
 	}
 
-	for _, chname := range channels {
+	config := server.Config()
+	targmax := config.Limits.Targmax.Join
+	for i, chname := range channels {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(chname), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "PART", targmax))
+			break
+		}
 		if chname == "" {
 			continue // #679
 		}
 		err := server.channels.Part(client, chname, reason, rb)
 		if err == errNoSuchChannel {
-			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(chname), client.t("No such channel"))
+			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(chname), client.t("No such channel"))
 		}
 	}
 	return false
@@ -4228,6 +4260,10 @@ func operStatusVisible(client, target *Client, hasPrivs bool) bool {
 	return !targetOper.Hidden
 }
 
+const (
+	userhostTargmax = 10
+)
+
 // USERHOST <nickname>{ <nickname>}
 func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	hasPrivs := client.HasMode(modes.Operator)
@@ -4236,7 +4272,7 @@ func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 	var tl utils.TokenLineBuilder
 	tl.Initialize(maxLastArgLength, " ")
 	for i, nickname := range msg.Params {
-		if i >= 10 {
+		if i >= userhostTargmax {
 			break
 		}
 
