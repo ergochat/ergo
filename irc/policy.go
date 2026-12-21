@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -168,12 +169,18 @@ func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResu
 	if err != nil {
 		// this is an internal error localized to Ergo, log unconditionally
 		server.logger.Error("internal", "failed to add dline", result.DLine.Target, err.Error())
-	} else {
-		server.logger.Info("policy", "applied d-line from policy server", hostNet.String(), "duration", duration.String(), "require-sasl", strconv.FormatBool(result.DLine.RequireSASL))
+		return
 	}
+	server.logger.Info("policy", "applied d-line from policy server", hostNet.String(), "duration", duration.String(), "require-sasl", strconv.FormatBool(result.DLine.RequireSASL))
 	// send them anything buffered up to this point, since we're probably about to kill them:
 	rb.Flush(false)
 	server.performDLineKill(hostNet, "*", "*policy", result.Reason, nil)
+	// DLINE ANDKILL does not see unregistered clients, kill the originating client here if necessary
+	if !rb.session.client.registered && hostNet.Contains(rb.session.IP()) {
+		client := rb.session.client
+		client.Quit(fmt.Sprintf(client.t("You have been banned from this server (%s)"), result.Reason), nil, nil)
+		client.destroy(nil)
+	}
 }
 
 func (server *Server) applySuspensionFromPolicy(rb *ResponseBuffer, result PolicyResult) {
