@@ -61,6 +61,9 @@ func makeExternalOnlyClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// add our secure dialer:
 	transport.DialContext = dialer.DialContext
+	// ignore HTTP_PROXY / HTTPS_PROXY; they confuse the Control check
+	// and likely wouldn't work as expected anyway
+	transport.Proxy = nil
 
 	return &http.Client{
 		Transport: transport,
