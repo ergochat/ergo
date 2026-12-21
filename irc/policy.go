@@ -31,12 +31,12 @@ const (
 type PolicyRecord struct {
 	IP             string              `json:"ip"`
 	AccountName    string              `json:"accountName,omitempty"`
-	ClientOnlyTags map[string]string   `json:"client_only_tags,omitempty"`
+	ClientOnlyTags map[string]string   `json:"clientOnlyTags,omitempty"`
 	Nick           string              `json:"nick"`
 	Command        string              `json:"command"`
 	Target         string              `json:"target"`
 	Message        string              `json:"message"`
-	SplitMessage   []utils.MessagePair `json:"split_message,omitempty"`
+	SplitMessage   []utils.MessagePair `json:"splitMessage,omitempty"`
 	// possibly msgid in future?
 }
 
@@ -50,10 +50,10 @@ type PolicyResult struct {
 }
 
 type PolicyDLine struct {
-	Target      string `json:"target"`       // IP or CIDR
-	Duration    uint   `json:"duration"`     // duration in seconds, 0 for indefinite
-	RequireSASL bool   `json:"require_sasl"` // soft ban where SASL exempts
-	Reason      string `json:"reason"`       // internal reason for the DLINE record
+	Target      string `json:"target"`      // IP or CIDR
+	Duration    uint   `json:"duration"`    // duration in seconds, 0 for indefinite
+	RequireSASL bool   `json:"requireSASL"` // soft ban where SASL exempts
+	Reason      string `json:"reason"`      // internal reason for the DLINE record
 }
 
 type PolicySuspend struct {
