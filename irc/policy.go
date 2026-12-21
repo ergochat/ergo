@@ -164,8 +164,9 @@ func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResu
 	if err != nil {
 		// this is an internal error localized to Ergo, log unconditionally
 		server.logger.Error("internal", "failed to add dline", result.DLine.Target, err.Error())
+	} else {
+		server.logger.Info("policy", "applied d-line from policy server", hostNet.String(), "duration", duration.String(), "require-sasl", strconv.FormatBool(result.DLine.RequireSASL))
 	}
-	server.logger.Info("policy", "applied d-line from policy server", hostNet.String(), "duration", duration.String(), "require-sasl", strconv.FormatBool(result.DLine.RequireSASL))
 	// send them anything buffered up to this point, since we're probably about to kill them:
 	rb.Flush(false)
 	server.performDLineKill(hostNet, "*", "*policy", result.Reason, nil)
@@ -180,8 +181,9 @@ func (server *Server) applySuspensionFromPolicy(rb *ResponseBuffer, result Polic
 	err := server.accounts.Suspend(result.Suspend.AccountName, duration, "*policy", result.Reason)
 	if err != nil {
 		server.logger.Error("internal", "failed to add suspension", result.Suspend.AccountName, err.Error())
+	} else {
+		server.logger.Info("policy", "applied suspend from policy server", result.Suspend.AccountName, "duration", duration.String())
 	}
-	server.logger.Info("policy", "applied suspend from policy server", result.Suspend.AccountName, "duration", duration.String())
 }
 
 func (server *Server) logPolicyError(args ...string) {
