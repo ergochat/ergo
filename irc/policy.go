@@ -256,41 +256,41 @@ func checkPolicyServerNickChange(config *Config, newNick string, rb *ResponseBuf
 }
 
 // QUIT goes through but the message gets redacted
-func checkPolicyServerQuitMessage(config *Config, session *Session, quitMessage string) (ok bool) {
+func checkPolicyServerQuitMessage(config *Config, rb *ResponseBuffer, quitMessage string) (ok bool) {
 	if !config.PolicyServer.Enabled {
 		return true
 	}
-	return session.client.server.checkAndApplyPolicyServer(
+	return rb.session.client.server.checkAndApplyPolicyServer(
 		config,
 		PolicyRecord{
-			IP:          session.IP().String(),
-			AccountName: accountNameForPolicy(session.client.AccountName()),
-			Nick:        session.client.Nick(),
+			IP:          rb.session.IP().String(),
+			AccountName: accountNameForPolicy(rb.session.client.AccountName()),
+			Nick:        rb.session.client.Nick(),
 			Command:     "QUIT",
 			Target:      "",
 			Message:     quitMessage,
 		},
-		nil,
+		rb,
 		"",
 	)
 }
 
 // PART goes through but the message is redacted
-func checkPolicyServerPartMessage(config *Config, chname string, session *Session, details *ClientDetails, message string) (ok bool) {
+func checkPolicyServerPartMessage(config *Config, chname string, rb *ResponseBuffer, details *ClientDetails, message string) (ok bool) {
 	if !config.PolicyServer.Enabled {
 		return true
 	}
-	return session.client.server.checkAndApplyPolicyServer(
+	return rb.session.client.server.checkAndApplyPolicyServer(
 		config,
 		PolicyRecord{
-			IP:          session.IP().String(),
+			IP:          rb.session.IP().String(),
 			AccountName: accountNameForPolicy(details.accountName),
 			Nick:        details.nick,
 			Command:     "PART",
 			Target:      chname,
 			Message:     message,
 		},
-		nil,
+		rb,
 		"",
 	)
 }

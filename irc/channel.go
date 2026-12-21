@@ -1048,7 +1048,7 @@ func (channel *Channel) Part(client *Client, message string, rb *ResponseBuffer)
 
 	details := client.Details()
 	config := client.server.Config()
-	if !checkPolicyServerPartMessage(config, chname, rb.session, &details, message) {
+	if !checkPolicyServerPartMessage(config, chname, rb, &details, message) {
 		message = ""
 	}
 
