@@ -2330,9 +2330,13 @@ func namesHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 // NICK <nickname>
 func nickHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	newNick := msg.Params[0]
+	config := server.Config()
 	if client.registered {
-		if client.account == "" && server.Config().Accounts.NickReservation.ForbidAnonNickChanges {
+		if client.account == "" && config.Accounts.NickReservation.ForbidAnonNickChanges {
 			rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), client.t("You may not change your nickname"))
+			return false
+		}
+		if !checkPolicyServerNickChange(config, newNick, rb) {
 			return false
 		}
 		performNickChange(server, client, client, nil, newNick, rb)
@@ -2342,6 +2346,9 @@ func nickHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			// which is the same condition as NICK not having been sent yet ---
 			// so we need to send an error immediately
 			rb.Add(nil, server.name, ERR_NONICKNAMEGIVEN, "*", client.t("No nickname given"))
+			return false
+		}
+		if !checkPolicyServerNickChange(config, newNick, rb) {
 			return false
 		}
 		client.preregNick = newNick
@@ -2583,20 +2590,28 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 			rb.Add(nil, server.name, ERR_NEEDREGGEDNICK, client.Nick(), tnick, client.t("Direct messages from unregistered users are temporarily restricted"))
 			return
 		}
+
 		// restrict messages appropriately when +R is set
 		if details.account == "" && user.HasMode(modes.RegisteredOnly) && !server.accepts.MaySendTo(client, user) {
 			rb.Add(nil, server.name, ERR_NEEDREGGEDNICK, client.Nick(), tnick, client.t("You must be registered to send a direct message to this user"))
 			return
 		}
-		if client.HasMode(modes.RegisteredOnly) && tDetails.account == "" {
-			// #1688: auto-ACCEPT on DM
-			server.accepts.Accept(client, user)
-		}
-		if !client.server.Config().Server.Compatibility.allowTruncation {
-			if !validateSplitMessageLen(histType, client.NickMaskString(), tnick, message) {
+
+		config := client.server.Config()
+		if !config.Server.Compatibility.allowTruncation {
+			if !validateSplitMessageLen(histType, details.nickMask, tnick, message) {
 				rb.Add(nil, server.name, ERR_INPUTTOOLONG, client.Nick(), client.t("Line too long to be relayed without truncation"))
 				return
 			}
+		}
+
+		if !checkPolicyServerMessage(config, &details, tags, command, tDetails.nick, &message, ERR_CANNOTSENDTOCHAN, rb) {
+			return
+		}
+
+		if client.HasMode(modes.RegisteredOnly) && tDetails.account == "" {
+			// #1688: auto-ACCEPT on DM
+			server.accepts.Accept(client, user)
 		}
 		nickMaskString := details.nickMask
 		accountName := details.accountName
@@ -2634,7 +2649,6 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 			}
 		}
 
-		config := server.Config()
 		if config.History.Enabled {
 			item := history.Item{
 				Type:    histType,

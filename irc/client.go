@@ -1463,8 +1463,8 @@ func (client *Client) destroy(session *Session) {
 	client.server.accepts.Remove(client)
 	client.server.accounts.Logout(client)
 
-	if quitMessage == "" {
-		quitMessage = "Exited"
+	if quitMessage == "" || !checkPolicyServerQuitMessage(config, session, quitMessage) {
+		quitMessage = "Quit"
 	}
 	splitQuitMessage := utils.MakeMessage(quitMessage)
 	isBot := client.HasMode(modes.Bot)

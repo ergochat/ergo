@@ -110,6 +110,8 @@ type Server struct {
 	apiHandler  http.Handler // always initialized
 	apiListener *utils.ReloadableListener
 	apiServer   *http.Server // nil if API is not enabled
+
+	policyLogLimiter utils.OncePerInterval
 }
 
 // NewServer returns a new Oragono server.
@@ -128,6 +130,7 @@ func NewServer(config *Config, logger *logger.Manager) (*Server, error) {
 		tracebackSignal: make(chan os.Signal, len(utils.ServerTracebackSignals)),
 	}
 	server.defcon.Store(5)
+	server.policyLogLimiter.Window = time.Second
 
 	server.accepts.Initialize()
 	server.clients.Initialize()

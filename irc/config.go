@@ -13,6 +13,8 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -811,6 +813,16 @@ type Config struct {
 			ChannelWhitelist []string `yaml:"channel-whitelist"`
 		} `yaml:"tags"`
 	} `yaml:"webpush"`
+
+	PolicyServer struct {
+		Enabled     bool
+		URL         string `yaml:"url"`
+		Socket      string
+		Timeout     time.Duration
+		BearerToken string `yaml:"bearer-token"`
+		httpClient  *http.Client
+		header      http.Header
+	} `yaml:"policy-server"`
 
 	Filename string
 }
@@ -1917,6 +1929,20 @@ func LoadConfig(filename string) (config *Config, err error) {
 	} else {
 		config.Server.supportedCaps.Disable(caps.WebPush)
 		config.Server.supportedCaps.Disable(caps.SojuWebPush)
+	}
+
+	if config.PolicyServer.Enabled {
+		if config.PolicyServer.Timeout == 0 {
+			return nil, fmt.Errorf("policy-server enabled without a timeout")
+		}
+		if _, err := url.Parse(config.PolicyServer.URL); err != nil {
+			return nil, fmt.Errorf("policy-server.url is invalid: %w", err)
+		}
+		config.PolicyServer.httpClient = buildPolicyHTTPClient(config.PolicyServer.Socket)
+		if config.PolicyServer.BearerToken != "" {
+			config.PolicyServer.header = make(http.Header)
+			config.PolicyServer.header.Add("Authorization", fmt.Sprintf("Bearer %s", config.PolicyServer.BearerToken))
+		}
 	}
 
 	err = config.processAPI()

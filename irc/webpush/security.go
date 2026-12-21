@@ -57,10 +57,13 @@ func makeExternalOnlyClient() *http.Client {
 		},
 	}
 
+	// clone the default transport to inherit sane limits on idle connections:
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// add our secure dialer:
+	transport.DialContext = dialer.DialContext
+
 	return &http.Client{
-		Transport: &http.Transport{
-			DialContext: dialer.DialContext,
-		},
+		Transport: transport,
 	}
 }
 

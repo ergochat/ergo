@@ -1048,9 +1048,14 @@ func (channel *Channel) Part(client *Client, message string, rb *ResponseBuffer)
 
 	channel.Quit(client)
 
+	details := client.Details()
+	config := client.server.Config()
+	if !checkPolicyServerPartMessage(config, chname, rb.session, &details, message) {
+		message = ""
+	}
+
 	splitMessage := utils.MakeMessage(message)
 
-	details := client.Details()
 	isBot := client.HasMode(modes.Bot)
 	params := make([]string, 1, 2)
 	params[0] = chname
@@ -1378,6 +1383,12 @@ func (channel *Channel) SendSplitMessage(command string, minPrefixMode modes.Mod
 			rb.Add(nil, client.server.name, ERR_INPUTTOOLONG, details.nick, client.t("Line too long to be relayed without truncation"))
 			return
 		}
+	}
+
+	// policy server check is last, since it's much cheaper to block the message for
+	// Ergo-internal reasons
+	if !checkPolicyServerMessage(config, &details, clientOnlyTags, command, chname, &message, ERR_CANNOTSENDTOCHAN, rb) {
+		return
 	}
 
 	if channel.flags.HasMode(modes.OpModerated) {

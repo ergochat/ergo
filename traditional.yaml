@@ -386,6 +386,16 @@ server:
     #command-aliases:
         #"UMGEBUNG": "AMBIANCE"
 
+# policy server API for automoderation. most deployments should ignore this;
+# see docs/POLICY.md for more information.
+policy-server:
+    enabled: false
+    url: "http://127.0.0.1:18000/policy"
+    # Unix domain socket to connect to, overrides hostname in the URL
+    socket: "/tmp/policysock"
+    timeout: 10s
+    #bearer-token: "swordfish"
+
 # account options
 accounts:
     # is account authentication enabled, i.e., can users log into existing accounts?
