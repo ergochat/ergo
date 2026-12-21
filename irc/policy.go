@@ -164,11 +164,7 @@ func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResu
 	}
 	// no special need to validate since DLINE is never enforced against loopback
 	duration := time.Second * time.Duration(result.DLine.Duration)
-	reason := result.DLine.Reason
-	if reason == "" {
-		reason = result.Reason
-	}
-	err = server.dlines.AddNetwork(flatip.FromNetIPNet(hostNet), duration, result.DLine.RequireSASL, reason, result.DLine.Reason, "*policy")
+	err = server.dlines.AddNetwork(flatip.FromNetIPNet(hostNet), duration, result.DLine.RequireSASL, result.Reason, result.DLine.Reason, "*policy")
 	if err != nil {
 		// this is an internal error localized to Ergo, log unconditionally
 		server.logger.Error("internal", "failed to add dline", result.DLine.Target, err.Error())
