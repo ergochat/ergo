@@ -1224,41 +1224,40 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	}
 	server.snomasks.Send(sno.LocalXline, snoDescription)
 
-	var killClient bool
 	if andKill {
-		var sessionsToKill []*Session
-		var killedClientNicks []string
+		server.performDLineKill(hostNet, client.Nick(), operName, reason, rb.session)
+	}
+	return false // don't kill the originating session ever
+}
 
-		for _, mcl := range server.clients.AllClients() {
-			nickKilled := false
-			for _, session := range mcl.Sessions() {
-				if hostNet.Contains(session.IP()) {
-					sessionsToKill = append(sessionsToKill, session)
-					if !nickKilled {
-						killedClientNicks = append(killedClientNicks, mcl.Nick())
-						nickKilled = true
-					}
+func (server *Server) performDLineKill(hostNet net.IPNet, originatingNick, operName, reason string, exemptSession *Session) {
+	var sessionsToKill []*Session
+	var killedClientNicks []string
+
+	for _, mcl := range server.clients.AllClients() {
+		nickKilled := false
+		for _, session := range mcl.Sessions() {
+			if hostNet.Contains(session.IP()) {
+				sessionsToKill = append(sessionsToKill, session)
+				if !nickKilled {
+					killedClientNicks = append(killedClientNicks, mcl.Nick())
+					nickKilled = true
 				}
 			}
 		}
-
-		for _, session := range sessionsToKill {
-			mcl := session.client
-			mcl.Quit(fmt.Sprintf(mcl.t("You have been banned from this server (%s)"), reason), session, nil)
-			if session == rb.session {
-				killClient = true
-			} else {
-				// if mcl == client, we kill them below
-				mcl.destroy(session)
-			}
-		}
-
-		// send snomask
-		sort.Strings(killedClientNicks)
-		server.snomasks.Send(sno.LocalKills, fmt.Sprintf(ircfmt.Unescape("%s [%s] killed %d clients with a DLINE $c[grey][$r%s$c[grey]]"), client.nick, operName, len(killedClientNicks), strings.Join(killedClientNicks, ", ")))
 	}
 
-	return killClient
+	for _, session := range sessionsToKill {
+		mcl := session.client
+		if session != exemptSession {
+			mcl.Quit(fmt.Sprintf(mcl.t("You have been banned from this server (%s)"), reason), session, nil)
+			mcl.destroy(session)
+		}
+	}
+
+	// send snomask
+	sort.Strings(killedClientNicks)
+	server.snomasks.Send(sno.LocalKills, fmt.Sprintf(ircfmt.Unescape("%s [%s] killed %d clients with a DLINE $c[grey][$r%s$c[grey]]"), originatingNick, operName, len(killedClientNicks), strings.Join(killedClientNicks, ", ")))
 }
 
 // EXTJWT <target> [service_name]

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -167,12 +166,9 @@ func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResu
 		server.logger.Error("internal", "failed to add dline", result.DLine.Target, err.Error())
 	}
 	server.logger.Info("policy", "applied d-line from policy server", hostNet.String(), "duration", duration.String(), "require-sasl", strconv.FormatBool(result.DLine.RequireSASL))
-	mcl := rb.session.client
-	mcl.Quit(fmt.Sprintf(mcl.t("You have been banned from this server (%s)"), result.Reason), rb.session, nil)
-	// XXX they won't get anything that was in the ResponseBuffer to this point,
-	// but no clean way to do a normal exit from the client goroutine (as in when the
-	// command handler returns true)
-	mcl.destroy(rb.session)
+	// send them anything buffered up to this point, since we're probably about to kill them:
+	rb.Flush(false)
+	server.performDLineKill(hostNet, "*", "*policy", result.Reason, nil)
 }
 
 func (server *Server) applySuspensionFromPolicy(rb *ResponseBuffer, result PolicyResult) {
