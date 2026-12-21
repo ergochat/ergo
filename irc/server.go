@@ -727,7 +727,7 @@ func (server *Server) rehash() error {
 
 	config, err := LoadConfig(server.configFilename)
 	if err != nil {
-		server.logger.Error("server", "failed to load config file", err.Error())
+		server.logger.Error("server", "Failed to load config file", err.Error())
 		return err
 	}
 
@@ -1128,8 +1128,7 @@ func (server *Server) setupListeners(config *Config) (err error) {
 	}
 
 	// update or destroy all existing listeners
-	for addr := range server.listeners {
-		currentListener := server.listeners[addr]
+	for addr, currentListener := range server.listeners {
 		newConfig, stillConfigured := config.Server.trueListeners[addr]
 
 		if stillConfigured {

@@ -28,9 +28,10 @@ var (
 // ListenerConfig is all the information about how to process
 // incoming IRC connections on a listener.
 type ListenerConfig struct {
-	TLSConfig     *tls.Config
-	ProxyDeadline time.Duration
-	RequireProxy  bool
+	TLSConfig        *tls.Config
+	ProxyDeadline    time.Duration
+	RequireProxy     bool
+	ProxyAllowedFrom []net.IPNet
 	// these are just metadata for easier tracking,
 	// they are not used by ReloadableListener:
 	Tor       bool
@@ -243,7 +244,7 @@ func (rl *ReloadableListener) Accept() (conn net.Conn, err error) {
 
 	var proxiedIP net.IP
 	var proxyError error
-	if config.RequireProxy {
+	if config.RequireProxy && IPInNets(AddrToIP(conn.RemoteAddr()), config.ProxyAllowedFrom) {
 		// this will occur synchronously on the goroutine calling Accept(),
 		// but that's OK because this listener *requires* a PROXY line,
 		// therefore it must be used with proxies that always send the line
