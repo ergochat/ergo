@@ -208,10 +208,10 @@ server:
         # possibility of real users being silently spoofed
         available-to-chanops: true
 
-    # IPs/CIDRs the PROXY command can be used from
-    # This should be restricted to localhost (127.0.0.1/8, ::1/128, and unix sockets).
-    # Unless you have a good reason. you should also add these addresses to the
-    # connection limits and throttling exemption lists.
+    # IPs/CIDRs the PROXY protocol is accepted from.
+    # This should be restricted to localhost (127.0.0.1/8, ::1/128, and unix sockets);
+    # if you are deploying a reverse proxy on a trusted IP, you must add it here
+    # as well. Any IP added here should also be added to `server.ip-limits.exempted`.
     proxy-allowed-from:
         - localhost
         # - "192.168.1.1"

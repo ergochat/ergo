@@ -824,7 +824,7 @@ func (channel *Channel) Join(client *Client, key string, isSajoin bool, rb *Resp
 		return joinErr, ""
 	}
 
-	client.server.logger.Debug("channels", fmt.Sprintf("%s joined channel %s", details.nick, chname))
+	client.server.logger.Debug("channels", details.nick, "joined channel", chname)
 
 	givenMode := func() (givenMode modes.Mode) {
 		channel.joinPartMutex.Lock()
@@ -1091,7 +1091,7 @@ func (channel *Channel) Part(client *Client, message string, rb *ResponseBuffer)
 		}, details.account)
 	}
 
-	client.server.logger.Debug("channels", fmt.Sprintf("%s left channel %s", details.nick, chname))
+	client.server.logger.Debug("channels", details.nick, "parted channel", chname)
 }
 
 func (channel *Channel) replayHistoryItems(rb *ResponseBuffer, items []history.Item, chathistoryCommand, endOfPagination bool) {
