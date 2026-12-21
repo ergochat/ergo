@@ -205,11 +205,7 @@ func (server *Server) sendPolicyRejection(config *Config, rb *ResponseBuffer, re
 		reason = rb.session.client.t(`Message rejected by automoderation`)
 	}
 	target := record.Target
-	if target == "" {
-		// QUIT, maybe others in future
-		target = "*"
-	}
-	rb.Add(nil, server.name, blockedNumeric, rb.session.client.Nick(), target, reason)
+	rb.Add(nil, server.name, blockedNumeric, rb.session.client.Nick(), utils.SafeErrorParam(target), reason)
 }
 
 // helpers for conducting policy checks
