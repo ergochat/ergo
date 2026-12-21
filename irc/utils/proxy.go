@@ -246,8 +246,7 @@ func (rl *ReloadableListener) Accept() (conn net.Conn, err error) {
 	var proxyError error
 	if config.RequireProxy && IPInNets(AddrToIP(conn.RemoteAddr()), config.ProxyAllowedFrom) {
 		// this will occur synchronously on the goroutine calling Accept(),
-		// but that's OK because this listener *requires* a PROXY line,
-		// therefore it must be used with proxies that always send the line
+		// but that's OK because the peer is trusted to send one immediately
 		// and we won't get slowloris'ed waiting for the client response
 		proxyLine, err := readRawProxyLine(conn, config.ProxyDeadline)
 		if err == nil {
