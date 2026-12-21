@@ -1055,6 +1055,7 @@ func (conf *Config) prepareListeners() (err error) {
 			return fmt.Errorf("enabling a websocket listener requires the use of server.enforce-utf8")
 		}
 		lconf.HideSTS = block.HideSTS
+		lconf.ProxyAllowedFrom = conf.Server.proxyAllowedFromNets
 		conf.Server.trueListeners[addr] = lconf
 	}
 	return nil
@@ -1402,6 +1403,12 @@ func LoadConfig(filename string) (config *Config, err error) {
 	config.Server.supportedCaps = caps.NewCompleteSet()
 	config.Server.capValues = make(caps.Values)
 
+	// do this first so proxyAllowedFromNets can be included in the listener configs
+	config.Server.proxyAllowedFromNets, err = utils.ParseNetList(config.Server.ProxyAllowedFrom)
+	if err != nil {
+		return nil, fmt.Errorf("Could not parse proxy-allowed-from nets: %v", err.Error())
+	}
+
 	err = config.prepareListeners()
 	if err != nil {
 		return nil, fmt.Errorf("failed to prepare listeners: %v", err)
@@ -1605,11 +1612,6 @@ func LoadConfig(filename string) (config *Config, err error) {
 	config.Accounts.RequireSasl.exemptedNets, err = utils.ParseNetList(config.Accounts.RequireSasl.Exempted)
 	if err != nil {
 		return nil, fmt.Errorf("Could not parse require-sasl exempted nets: %v", err.Error())
-	}
-
-	config.Server.proxyAllowedFromNets, err = utils.ParseNetList(config.Server.ProxyAllowedFrom)
-	if err != nil {
-		return nil, fmt.Errorf("Could not parse proxy-allowed-from nets: %v", err.Error())
 	}
 
 	config.Server.secureNets, err = utils.ParseNetList(config.Server.SecureNetDefs)
