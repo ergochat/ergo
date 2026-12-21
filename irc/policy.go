@@ -104,10 +104,7 @@ func (server *Server) checkAndApplyPolicyServer(config *Config, record PolicyRec
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", config.PolicyServer.URL, bytes.NewReader(j))
-	// add bearer auth, possibly other shared headers in future
-	if config.PolicyServer.header != nil {
-		req.Header = config.PolicyServer.header
-	}
+	req.Header = config.PolicyServer.header
 
 	response, err := config.PolicyServer.httpClient.Do(req)
 	if err != nil {

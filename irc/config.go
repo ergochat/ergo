@@ -1939,8 +1939,9 @@ func LoadConfig(filename string) (config *Config, err error) {
 			return nil, fmt.Errorf("policy-server.url is invalid: %w", err)
 		}
 		config.PolicyServer.httpClient = buildPolicyHTTPClient(config.PolicyServer.Socket)
+		config.PolicyServer.header = make(http.Header)
+		config.PolicyServer.header.Add("Content-Type", "application/json")
 		if config.PolicyServer.BearerToken != "" {
-			config.PolicyServer.header = make(http.Header)
 			config.PolicyServer.header.Add("Authorization", fmt.Sprintf("Bearer %s", config.PolicyServer.BearerToken))
 		}
 	}
