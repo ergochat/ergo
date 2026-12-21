@@ -1046,13 +1046,13 @@ func (channel *Channel) Part(client *Client, message string, rb *ResponseBuffer)
 		return
 	}
 
-	channel.Quit(client)
-
 	details := client.Details()
 	config := client.server.Config()
 	if !checkPolicyServerPartMessage(config, chname, rb.session, &details, message) {
 		message = ""
 	}
+
+	channel.Quit(client)
 
 	splitMessage := utils.MakeMessage(message)
 
