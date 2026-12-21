@@ -252,8 +252,11 @@ func checkPolicyServerNickChange(config *Config, newNick string, rb *ResponseBuf
 }
 
 // QUIT goes through but the message gets redacted
-func checkPolicyServerQuitMessage(config *Config, rb *ResponseBuffer, quitMessage string) (ok bool) {
+func checkPolicyServerQuitMessage(config *Config, rb *ResponseBuffer, message string) (ok bool) {
 	if !config.PolicyServer.Enabled {
+		return true
+	}
+	if message == "" {
 		return true
 	}
 	return rb.session.client.server.checkAndApplyPolicyServer(
@@ -264,7 +267,7 @@ func checkPolicyServerQuitMessage(config *Config, rb *ResponseBuffer, quitMessag
 			Nick:        rb.session.client.Nick(),
 			Command:     "QUIT",
 			Target:      "",
-			Message:     quitMessage,
+			Message:     message,
 		},
 		rb,
 		"",
@@ -274,6 +277,9 @@ func checkPolicyServerQuitMessage(config *Config, rb *ResponseBuffer, quitMessag
 // PART goes through but the message is redacted
 func checkPolicyServerPartMessage(config *Config, chname string, rb *ResponseBuffer, details *ClientDetails, message string) (ok bool) {
 	if !config.PolicyServer.Enabled {
+		return true
+	}
+	if message == "" {
 		return true
 	}
 	return rb.session.client.server.checkAndApplyPolicyServer(
