@@ -35,9 +35,9 @@ type PolicyOutcome uint
 
 const (
 	PolicyOutcomeOK      PolicyOutcome = 0
-	PolicyOutcomeReject                = 1
-	PolicyOutcomeDLine                 = 2
-	PolicyOutcomeSuspend               = 3
+	PolicyOutcomeReject  PolicyOutcome = 1
+	PolicyOutcomeDLine   PolicyOutcome = 2
+	PolicyOutcomeSuspend PolicyOutcome = 3
 )
 
 // MessagePair is an individual line from a draft/multiline batch

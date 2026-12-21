@@ -19,9 +19,9 @@ type PolicyOutcome uint
 // these are part of the API and must not be changed
 const (
 	PolicyOutcomeOK      PolicyOutcome = 0
-	PolicyOutcomeReject                = 1
-	PolicyOutcomeDLine                 = 2
-	PolicyOutcomeSuspend               = 3
+	PolicyOutcomeReject  PolicyOutcome = 1
+	PolicyOutcomeDLine   PolicyOutcome = 2
+	PolicyOutcomeSuspend PolicyOutcome = 3
 )
 
 // PolicyRecord is the input to the policy server, representing an individual
@@ -103,11 +103,15 @@ func (server *Server) checkAndApplyPolicyServer(config *Config, record PolicyRec
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", config.PolicyServer.URL, bytes.NewReader(j))
+	if err != nil {
+		server.logPolicyError("policy server request invalid", err.Error())
+		return true
+	}
 	req.Header = config.PolicyServer.header
 
 	response, err := config.PolicyServer.httpClient.Do(req)
 	if err != nil {
-		server.logPolicyError("policy", "policy server request failed", err.Error())
+		server.logPolicyError("policy server request failed", err.Error())
 		return true
 	}
 	defer response.Body.Close()
@@ -150,7 +154,7 @@ func (server *Server) checkAndApplyPolicyServer(config *Config, record PolicyRec
 
 func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResult) {
 	if result.DLine == nil || rb == nil {
-		server.logPolicyError("policy", "invalid PolicyResult: PolicyOutcomeDLine but no *DLine")
+		server.logPolicyError("invalid PolicyResult: PolicyOutcomeDLine but no *DLine")
 		return
 	}
 	hostNet, err := utils.NormalizedNetFromString(result.DLine.Target)
@@ -174,7 +178,7 @@ func (server *Server) applyDlineFromPolicy(rb *ResponseBuffer, result PolicyResu
 
 func (server *Server) applySuspensionFromPolicy(rb *ResponseBuffer, result PolicyResult) {
 	if result.Suspend == nil {
-		server.logPolicyError("policy", "invalid PolicyResult: PolicyOutcomeSuspend but no *Suspend")
+		server.logPolicyError("invalid PolicyResult: PolicyOutcomeSuspend but no *Suspend")
 		return
 	}
 	duration := time.Second * time.Duration(result.Suspend.Duration)

@@ -4,8 +4,8 @@
     /_  // __/ /___/ _, _/ /_/ / /_/ / 
      /_//_/ /_____/_/ |_|\____/\____/  
 
-        Ergo IRCd API Documentation
-            https://ergo.chat/
+  Ergo IRCd Policy Server API Documentation
+           https://ergo.chat/
 
 _Copyright © Daniel Oaks <daniel@danieloaks.net>, Shivaram Lingamneni <slingamn@cs.stanford.edu>_
 
@@ -67,7 +67,7 @@ The endpoint returns a JSON body with the following fields:
 * `dline`: optional, an object describing the D-Line Ergo should apply:
   * `target`: string representation of the IP or CIDR to ban
   * `duration`: integer, duration of the ban in seconds (0 means indefinite)
-  * `requireSasl`: bool, when true indicates a soft ban that doesn't apply to users authenticating with SASL
+  * `requireSASL`: bool, when true indicates a soft ban that doesn't apply to users authenticating with SASL
   * `reason:` optional, a reason for the ban reviewable by operators and not shown to the client
 * `suspend`: optional, an object describing the account suspension Ergo should apply:
   * `accountName`: the account name to suspend
@@ -79,4 +79,4 @@ with conservative handling of fields and values they do not understand.
 
 ## Example
 
-See [`distrib/policy`](https://github.com/ergochat/ergo/tree/stable/distrib/policy) in the source repository for an example skeleton implementation of a policy server in Go.
+See [`distrib/policyserver`](https://github.com/ergochat/ergo/tree/stable/distrib/policyserver) in the source repository for an example skeleton implementation of a policy server in Go.
