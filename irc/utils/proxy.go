@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -244,15 +245,20 @@ func (rl *ReloadableListener) Accept() (conn net.Conn, err error) {
 
 	var proxiedIP net.IP
 	var proxyError error
-	if config.RequireProxy && IPInNets(AddrToIP(conn.RemoteAddr()), config.ProxyAllowedFrom) {
-		// this will occur synchronously on the goroutine calling Accept(),
-		// but that's OK because the peer is trusted to send one immediately
-		// and we won't get slowloris'ed waiting for the client response
-		proxyLine, err := readRawProxyLine(conn, config.ProxyDeadline)
-		if err == nil {
-			proxiedIP, err = ParseProxyLine(proxyLine)
+	if config.RequireProxy {
+		realIP := AddrToIP(conn.RemoteAddr())
+		if IPInNets(realIP, config.ProxyAllowedFrom) {
+			// this will occur synchronously on the goroutine calling Accept(),
+			// but that's OK because the peer is trusted to send one immediately
+			// and we won't get slowloris'ed waiting for the client response
+			proxyLine, err := readRawProxyLine(conn, config.ProxyDeadline)
+			if err == nil {
+				proxiedIP, err = ParseProxyLine(proxyLine)
+			}
+			proxyError = err
+		} else {
+			proxyError = fmt.Errorf("untrusted IP %s reached RequireProxy listener %s", realIP.String(), rl.realListener.Addr())
 		}
-		proxyError = err
 	}
 
 	if config.TLSConfig != nil {
