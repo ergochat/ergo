@@ -876,7 +876,8 @@ func nsIdentifyHandler(service *ircService, server *Server, client *Client, comm
 	if loginSuccessful {
 		sendSuccessfulAccountAuth(service, client, rb, true)
 	} else if !nickFixupFailed {
-		server.logger.Info("connect-ip", rb.session.ConnID(), "failed IDENTIFY as", username, "from", rb.session.IP().String())
+		// user-supplied text goes last, so that it can't be mistaken for the IP
+		server.logger.Info("connect-ip", rb.session.ConnID(), "failed IDENTIFY from", rb.session.IP().String(), username)
 		service.Notice(rb, fmt.Sprintf(client.t("Authentication failed: %s"), authErrorToMessage(server, err)))
 	}
 }

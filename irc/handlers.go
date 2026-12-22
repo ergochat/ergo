@@ -2738,7 +2738,8 @@ func operHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			reason = "invalid config"
 			server.logger.Info("opers", "OPER attempt for", msg.Params[0], "failed with invalid config")
 		}
-		server.logger.Info("connect-ip", rb.session.ConnID(), "OPER attempt for", msg.Params[0], "failed with", reason, "from", rb.session.IP().String())
+		// user-supplied text goes last, so that it can't be mistaken for the IP
+		server.logger.Info("connect-ip", rb.session.ConnID(), "failed OPER from", rb.session.IP().String(), reason, msg.Params[0])
 
 		return false
 	}
