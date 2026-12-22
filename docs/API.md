@@ -201,8 +201,8 @@ The response is a JSON object with fields:
 
 * `success`: whether the request succeeded
 * `version`: string, Ergo server version string
-* `go_version`: string, version of Go runtime used
-* `start_time`: string, server start time in ISO8601 format
+* `goVersion`: string, version of Go runtime used
+* `startTime`: string, server start time in ISO8601 format
 * `users`: object with fields:
   * `total`: total number of users connected
   * `invisible`: number of invisible users
@@ -233,8 +233,8 @@ The response is a JSON object with fields:
 * `channels`: list of channels the user is present in. Each channel is an object with fields:
   * `name`: name of the channel
   * `mode`: string, highest mode the user has in the channel (omitted if they have no mode)
-  * `join_time`: string, time the user joined the channel (in ISO8601 format)
-* `session_count`: integer, number of active sessions
+  * `joinTime`: string, time the user joined the channel (in ISO8601 format)
+* `sessionCount`: integer, number of active sessions
 
 
 Deprecations
