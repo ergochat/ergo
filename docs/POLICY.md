@@ -26,6 +26,10 @@ and modification (such as loopback TCP, Unix domain socket, or a secure internal
 See the `policy-server` section of `default.yaml` for instructions on how to configure
 Ergo to connect to your policy server.
 
+IRC operators should carefully consider the security and privacy implications
+of any policy server deployment, including whether it might expose or log
+PII or message data in violation of the server's privacy policy.
+
 ## Request schema
 
 The endpoint accepts a JSON `POST` body with the following fields, representing
