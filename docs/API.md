@@ -235,3 +235,14 @@ The response is a JSON object with fields:
   * `mode`: string, highest mode the user has in the channel (omitted if they have no mode)
   * `join_time`: string, time the user joined the channel (in ISO8601 format)
 * `session_count`: integer, number of active sessions
+
+
+Deprecations
+============
+
+The following legacy endpoints and identifiers are provided for compatibility, but may be removed in a future release of Ergo (any such removal will be properly changelogged as a compatibility break):
+
+1. The endpoint `/v1/saregister` is deprecated in favor of `/v1/ns/saregister` (as of v2.18.0)
+1. The endpoint `/v1/account_details` is deprecated in favor of `/v1/ns/info` (as of v2.18.0)
+1. In the `/v1/status` response, the `go_version` field is deprecated in favor of `goVersion`, and the `start_time` field is deprecated in favor of `startTime` (as of v2.20.0)
+1. In the `/v1/whois` response, the `join_time` field is deprecated in favor of `joinTime`, and the `session_count` field is deprecated in favor of `sessionCount` (as of v2.20.0)
