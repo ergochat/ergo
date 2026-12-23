@@ -356,7 +356,12 @@ func isFailedPasswordAttempt(err error) bool {
 // 2027-01-01T00:00:00.000Z : info  : connect-ip : s00001 : failed password check : 192.168.1.100 : PLAIN : alice
 func logPasswordFailure(server *Server, session *Session, system, target string) {
 	// `connect-ip` already contains IP addresses, so concerned operators will disable it
-	// `target` is user-controlled data, so it goes at the end to make the parse unambiguous
+	// `target` is user-controlled data, so it goes at the end to make the parse unambiguous;
+	// it also needs to be sanitized for newlines since they could be used to inject
+	// a spurious logline
+	if len(target) > 128 || strings.ContainsAny(target, "\x00\r\n") {
+		target = "[invalid]"
+	}
 	server.logger.Info("connect-ip", session.ConnID(), "failed password check", session.IP().String(), system, target)
 }
 
