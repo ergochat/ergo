@@ -443,6 +443,9 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	case authFailPass:
 		quitMessage = c.t("Password incorrect")
 		c.Send(nil, server.name, ERR_PASSWDMISMATCH, "*", quitMessage)
+		if session.passStatus == serverPassFailed {
+			logPasswordFailure(server, session, "PASS", "")
+		}
 	case authFailSaslRequired, authFailTorSaslRequired:
 		quitMessage = c.requireSASLMessage
 		if quitMessage == "" {

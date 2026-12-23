@@ -2956,7 +2956,6 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		rb.session.passStatus = serverPassSuccessful
 	} else {
 		rb.session.passStatus = serverPassFailed
-		logPasswordFailure(server, rb.session, "PASS", "")
 	}
 
 	// if they failed the check, we'll bounce them later when they try to complete registration
