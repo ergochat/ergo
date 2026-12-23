@@ -407,6 +407,9 @@ func (server *Server) handleLoginViaPass(config *Config, client *Client, session
 		rb.Send(false)
 	} else {
 		session.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, session, "LOGIN_VIA_PASS", accountName)
+		}
 	}
 }
 
@@ -443,6 +446,9 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	case authFailPass:
 		quitMessage = c.t("Password incorrect")
 		c.Send(nil, server.name, ERR_PASSWDMISMATCH, "*", quitMessage)
+		if session.passStatus == serverPassFailed {
+			logPasswordFailure(server, session, "PASS", "")
+		}
 	case authFailSaslRequired, authFailTorSaslRequired:
 		quitMessage = c.requireSASLMessage
 		if quitMessage == "" {

@@ -860,6 +860,9 @@ func nsIdentifyHandler(service *ircService, server *Server, client *Client, comm
 	// try passphrase
 	if passphrase != "" {
 		err = server.accounts.AuthenticateByPassphrase(client, username, passphrase)
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, rb.session, "IDENTIFY", username)
+		}
 		loginSuccessful = (err == nil)
 	}
 

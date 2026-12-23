@@ -341,6 +341,9 @@ func authPlainHandler(server *Server, client *Client, session *Session, value []
 	err := server.accounts.AuthenticateByPassphrase(client, authcid, password)
 	if err != nil {
 		sendAuthErrorResponse(client, rb, err)
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, session, "PLAIN", authcid)
+		}
 		return false
 	} else if !fixupNickEqualsAccount(client, rb, server.Config(), "") {
 		return false
@@ -369,6 +372,27 @@ func authIRCv3BearerHandler(server *Server, client *Client, session *Session, va
 
 	sendSuccessfulAccountAuth(nil, client, rb, true)
 	return false
+}
+
+func isFailedPasswordAttempt(err error) bool {
+	// we're imagining an attacker either brute-forcing passwords against a known
+	// account, or working with a list of leaked (account, password) tuples
+	return err == errAccountInvalidCredentials || err == errAccountDoesNotExist
+}
+
+// logPasswordFailure records a failed password attempt
+// (SASL PLAIN, SASL SCRAM-SHA-256, PASS, OPER, or NS IDENTIFY)
+// for consumption by external tools like fail2ban. Syntax:
+// 2027-01-01T00:00:00.000Z : info  : connect-ip : s00001 : failed password check : 192.168.1.100 : PLAIN : alice
+func logPasswordFailure(server *Server, session *Session, system, target string) {
+	// `connect-ip` already contains IP addresses, so concerned operators will disable it
+	// `target` is user-controlled data, so it goes at the end to make the parse unambiguous;
+	// it also needs to be sanitized for newlines since they could be used to inject
+	// a spurious logline
+	if len(target) > 128 || strings.ContainsAny(target, "\x00\r\n") {
+		target = "[invalid]"
+	}
+	server.logger.Info("connect-ip", session.ConnID(), "failed password check", session.IP().String(), system, target)
 }
 
 func sendAuthErrorResponse(client *Client, rb *ResponseBuffer, err error) {
@@ -488,9 +512,16 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 	} else {
 		continueAuth = false
 		rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), err.Error())
-		return false
+		switch err {
+		case errNoSCRAMCredentials, errAccountUnverified, errAccountSuspended:
+			// we didn't check a password so don't log
+		default:
+			if username := session.sasl.scramConv.Username(); username != "" {
+				// assume we checked a password (there may be false positives)
+				logPasswordFailure(server, session, "SCRAM", username)
+			}
+		}
 	}
-
 	return false
 }
 
@@ -2835,6 +2866,9 @@ func operHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		} else {
 			// should not be possible given config validation
 			server.logger.Info("opers", "OPER attempt for", msg.Params[0], "failed with invalid config")
+		}
+		if oper == nil || passwordFailed {
+			logPasswordFailure(server, rb.session, "OPER", msg.Params[0])
 		}
 
 		return false
