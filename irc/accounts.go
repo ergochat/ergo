@@ -2043,9 +2043,12 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 		delete(am.skeletonToAccount, skeleton)
 	}
 	for _, nick := range additionalNicks {
-		delete(am.nickToAccount, nick)
-		additionalSkel, _ := Skeleton(nick)
-		delete(am.skeletonToAccount, additionalSkel)
+		if cfnick, err := CasefoldName(nick); err == nil {
+			delete(am.nickToAccount, cfnick)
+		}
+		if skel, err := Skeleton(nick); err == nil {
+			delete(am.skeletonToAccount, skel)
+		}
 	}
 
 	if err != nil && !erase {
