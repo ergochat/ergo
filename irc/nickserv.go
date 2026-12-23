@@ -860,6 +860,9 @@ func nsIdentifyHandler(service *ircService, server *Server, client *Client, comm
 	// try passphrase
 	if passphrase != "" {
 		err = server.accounts.AuthenticateByPassphrase(client, username, passphrase)
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, rb.session, "IDENTIFY", username)
+		}
 		loginSuccessful = (err == nil)
 	}
 
@@ -881,8 +884,6 @@ func nsIdentifyHandler(service *ircService, server *Server, client *Client, comm
 	if loginSuccessful {
 		sendSuccessfulAccountAuth(service, client, rb, true)
 	} else if !nickFixupFailed {
-		// user-supplied text goes last, so that it can't be mistaken for the IP
-		server.logger.Info("connect-ip", rb.session.ConnID(), "failed IDENTIFY from", rb.session.IP().String(), username)
 		service.Notice(rb, fmt.Sprintf(client.t("Authentication failed: %s"), authErrorToMessage(server, err)))
 	}
 }

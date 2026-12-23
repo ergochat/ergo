@@ -311,6 +311,9 @@ func authPlainHandler(server *Server, client *Client, session *Session, value []
 	err := server.accounts.AuthenticateByPassphrase(client, authcid, password)
 	if err != nil {
 		sendAuthErrorResponse(client, rb, err)
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, session, "PLAIN", authcid)
+		}
 		return false
 	} else if !fixupNickEqualsAccount(client, rb, server.Config(), "") {
 		return false
@@ -341,9 +344,24 @@ func authIRCv3BearerHandler(server *Server, client *Client, session *Session, va
 	return false
 }
 
+func isFailedPasswordAttempt(err error) bool {
+	// we're imagining an attacker either brute-forcing passwords against a known
+	// account, or working with a list of leaked (account, password) tuples
+	return err == errAccountInvalidCredentials || err == errAccountDoesNotExist
+}
+
+// logPasswordFailure records a failed password attempt
+// (SASL PLAIN, SASL SCRAM-SHA-256, PASS, OPER, or NS IDENTIFY)
+// for consumption by external tools like fail2ban. Syntax:
+// 2027-01-01T00:00:00.000Z : info  : connect-ip : s00001 : failed password check : 192.168.1.100 : PLAIN : alice
+func logPasswordFailure(server *Server, session *Session, system, target string) {
+	// `connect-ip` already contains IP addresses, so concerned operators will disable it
+	// `target` is user-controlled data, so it goes at the end to make the parse unambiguous
+	server.logger.Info("connect-ip", session.ConnID(), "failed password check", session.IP().String(), system, target)
+}
+
 func sendAuthErrorResponse(client *Client, rb *ResponseBuffer, err error) {
 	msg := authErrorToMessage(client.server, err)
-	client.server.logger.Info("connect-ip", rb.session.ConnID(), "failed SASL authentication from", rb.session.IP().String())
 	rb.Add(nil, client.server.name, ERR_SASLFAIL, client.nick, fmt.Sprintf("%s: %s", client.t("SASL authentication failed"), client.t(msg)))
 	if err == errAccountUnverified {
 		rb.Add(nil, client.server.name, "NOTE", "AUTHENTICATE", "VERIFICATION_REQUIRED", "*", client.t(err.Error()))
@@ -403,10 +421,19 @@ func authExternalHandler(server *Server, client *Client, session *Session, value
 
 // AUTHENTICATE SCRAM-SHA-256
 func authScramHandler(server *Server, client *Client, session *Session, value []byte, rb *ResponseBuffer) bool {
+	success := false
 	continueAuth := true
 	defer func() {
 		if !continueAuth {
+			var username string
+			if !success && session.sasl.scramConv != nil {
+				username = session.sasl.scramConv.Username()
+			}
 			session.sasl.Clear()
+			if !success && username != "" {
+				// we reached, at least, to the point of looking up the creds
+				logPasswordFailure(server, session, "SCRAM", username)
+			}
 		}
 	}()
 
@@ -443,6 +470,7 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 				server.accounts.Login(client, account)
 				// fixupNickEqualsAccount is not needed for unregistered clients
 				sendSuccessfulAccountAuth(nil, client, rb, true)
+				success = true
 			} else {
 				server.logger.Error("internal", "SCRAM succeeded but couldn't load account", authcid, err.Error())
 				rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed"))
@@ -2784,23 +2812,19 @@ func operHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		rb.Add(nil, server.name, ERR_NOOPERHOST, client.Nick(), client.t("OPER failed; check the server logs for details."))
 
 		// hopefully not too spammy given the throttling:
-		var reason string
 		if oper == nil {
-			reason = "invalid oper name"
 			server.logger.Info("opers", "OPER failed with invalid oper name", msg.Params[0])
 		} else if certFailed {
-			reason = "invalid certfp"
 			server.logger.Info("opers", "OPER attempt for", msg.Params[0], "failed with invalid certfp")
 		} else if passwordFailed {
-			reason = "invalid password"
 			server.logger.Info("opers", "OPER attempt for", msg.Params[0], "failed with invalid password")
 		} else {
 			// should not be possible given config validation
-			reason = "invalid config"
 			server.logger.Info("opers", "OPER attempt for", msg.Params[0], "failed with invalid config")
 		}
-		// user-supplied text goes last, so that it can't be mistaken for the IP
-		server.logger.Info("connect-ip", rb.session.ConnID(), "failed OPER from", rb.session.IP().String(), reason, msg.Params[0])
+		if oper == nil || passwordFailed {
+			logPasswordFailure(server, rb.session, "OPER", msg.Params[0])
+		}
 
 		return false
 	}
@@ -2932,6 +2956,7 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		rb.session.passStatus = serverPassSuccessful
 	} else {
 		rb.session.passStatus = serverPassFailed
+		logPasswordFailure(server, rb.session, "PASS", "")
 	}
 
 	// if they failed the check, we'll bounce them later when they try to complete registration

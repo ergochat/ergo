@@ -404,6 +404,9 @@ func (server *Server) handleLoginViaPass(config *Config, client *Client, session
 		rb.Send(false)
 	} else {
 		session.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
+		if isFailedPasswordAttempt(err) {
+			logPasswordFailure(server, session, "LOGIN_VIA_PASS", accountName)
+		}
 	}
 }
 
