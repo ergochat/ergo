@@ -14,9 +14,13 @@ func IsRestrictedCTCPMessage(message string) bool {
 	return strings.HasPrefix(message, "\x01") && !strings.HasPrefix(message, "\x01ACTION")
 }
 
+// MessagePair is an individual line from a draft/multiline batch
 type MessagePair struct {
-	Message string
-	Concat  bool // should be relayed with the multiline-concat tag
+	// Message is the text payload of the line, which may be empty (for a blank line)
+	Message string `json:"message"`
+	// Concat is whether the message should be relayed with the multiline-concat tag;
+	// clients MUST NOT send blank lines with the multiline-concat tag
+	Concat bool `json:"concat"`
 }
 
 // SplitMessage represents a message that's been split for sending.

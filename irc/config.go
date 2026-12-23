@@ -13,6 +13,8 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -376,7 +378,9 @@ func (t *ThrottleConfig) UnmarshalYAML(unmarshal func(interface{}) error) (err e
 
 type AccountConfig struct {
 	Registration          AccountRegistrationConfig
-	AuthenticationEnabled bool `yaml:"authentication-enabled"`
+	AuthenticationEnabled bool  `yaml:"authentication-enabled"`
+	EnableSCRAM           *bool `yaml:"enable-scram"`
+	enableSCRAM           bool
 	AdvertiseSCRAM        bool `yaml:"advertise-scram"`
 	RequireSasl           struct {
 		Enabled      bool
@@ -811,6 +815,16 @@ type Config struct {
 			ChannelWhitelist []string `yaml:"channel-whitelist"`
 		} `yaml:"tags"`
 	} `yaml:"webpush"`
+
+	PolicyServer struct {
+		Enabled     bool
+		URL         string `yaml:"url"`
+		Socket      string
+		Timeout     time.Duration
+		BearerToken string `yaml:"bearer-token"`
+		httpClient  *http.Client
+		header      http.Header
+	} `yaml:"policy-server"`
 
 	Filename string
 }
@@ -1648,6 +1662,9 @@ func LoadConfig(filename string) (config *Config, err error) {
 	}
 
 	if config.Accounts.AuthenticationEnabled {
+		config.Accounts.enableSCRAM = utils.BoolDefaultTrue(config.Accounts.EnableSCRAM)
+		config.Accounts.AdvertiseSCRAM = config.Accounts.enableSCRAM && config.Accounts.AdvertiseSCRAM
+
 		saslCapValues := []string{"PLAIN", "EXTERNAL"}
 		if config.Accounts.AdvertiseSCRAM {
 			saslCapValues = append(saslCapValues, "SCRAM-SHA-256")
@@ -1919,6 +1936,21 @@ func LoadConfig(filename string) (config *Config, err error) {
 		config.Server.supportedCaps.Disable(caps.SojuWebPush)
 	}
 
+	if config.PolicyServer.Enabled {
+		if config.PolicyServer.Timeout == 0 {
+			return nil, fmt.Errorf("policy-server enabled without a timeout")
+		}
+		if _, err := url.Parse(config.PolicyServer.URL); err != nil {
+			return nil, fmt.Errorf("policy-server.url is invalid: %w", err)
+		}
+		config.PolicyServer.httpClient = buildPolicyHTTPClient(config.PolicyServer.Socket)
+		config.PolicyServer.header = make(http.Header)
+		config.PolicyServer.header.Add("Content-Type", "application/json")
+		if config.PolicyServer.BearerToken != "" {
+			config.PolicyServer.header.Add("Authorization", fmt.Sprintf("Bearer %s", config.PolicyServer.BearerToken))
+		}
+	}
+
 	err = config.processAPI()
 	if err != nil {
 		return nil, err
@@ -2048,7 +2080,9 @@ func (config *Config) generateISupport() (err error) {
 
 	for key, value := range config.Server.AdditionalISupport {
 		if !isupport.Contains(key) {
-			isupport.Add(key, value)
+			if err := isupport.AddEscaped(key, value); err != nil {
+				return fmt.Errorf("invalid additional-isupport entry `%s`: %w", key, err)
+			}
 		}
 	}
 

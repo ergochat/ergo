@@ -405,6 +405,7 @@ server:
 
     # publish additional key-value pairs in ISUPPORT (the 005 numeric).
     # keys that collide with a key published by Ergo will be silently ignored.
+    # values must be printable ASCII; spaces, backslashes and equals signs are escaped automatically.
     additional-isupport:
         #"draft/FILEHOST": "https://example.com/filehost"
         #"draft/bazbat": "" # empty string means no value
@@ -413,6 +414,16 @@ server:
     # should ignore this.
     #command-aliases:
         #"UMGEBUNG": "AMBIANCE"
+
+# policy server API for automoderation. most deployments should ignore this;
+# see docs/POLICY.md for more information.
+policy-server:
+    enabled: false
+    url: "http://127.0.0.1:18000/policy"
+    # Unix domain socket to connect to, overrides hostname in the URL
+    #socket: "/tmp/policysock"
+    timeout: 5s
+    #bearer-token: "swordfish"
 
 # account options
 accounts:
@@ -515,8 +526,12 @@ accounts:
     # disable login via NICKSERV IDENTIFY, requiring SASL instead:
     disable-nickserv-identify: false
 
-    # advertise the SCRAM-SHA-256 authentication method. set to false in case of
-    # compatibility issues with certain clients:
+    # enable the deprecated SCRAM-SHA-256 authentication method. this is not
+    # recommended for new deployments because it reduces the security of
+    # password hashing. once disabled, enabling it can cause compatibility issues.
+    enable-scram: false
+
+    # whether to advertise the SCRAM-SHA-256 authentication method (if enabled)
     advertise-scram: true
 
     # require-sasl controls whether clients are required to have accounts

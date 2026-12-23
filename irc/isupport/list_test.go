@@ -104,3 +104,64 @@ func TestBadToken(t *testing.T) {
 		t.Errorf("expected the other 4 params to be generated, got %v", list.CachedReply)
 	}
 }
+
+func TestEscapeValue(t *testing.T) {
+	cases := []struct {
+		value    string
+		expected string
+		err      bool
+	}{
+		{"", "", false},
+		{"plain", "plain", false},
+		{"hello world", `hello\x20world`, false},
+		{"a=b", `a\x3Db`, false},
+		{`a\b`, `a\x5Cb`, false},
+		{"café", "", true},
+		{"line\nbreak", "", true},
+	}
+	for _, c := range cases {
+		actual, err := escapeValue(c.value)
+		if c.err {
+			if err == nil {
+				t.Errorf("expected an error for %q", c.value)
+			}
+		} else if err != nil {
+			t.Errorf("unexpected error for %q: %v", c.value, err)
+		} else if actual != c.expected {
+			t.Errorf("escaping %q: expected %q, got %q", c.value, c.expected, actual)
+		}
+	}
+}
+
+func TestAddEscaped(t *testing.T) {
+	list := NewList()
+	err := list.AddEscaped("draft/EXAMPLE", "space value=with\\slash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = list.RegenerateCachedReply()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := [][]string{{`draft/EXAMPLE=space\x20value\x3Dwith\x5Cslash`}}
+	if !reflect.DeepEqual(list.CachedReply, expected) {
+		t.Errorf("escaped reply does not match expected, got %v", list.CachedReply)
+	}
+
+	if err := list.AddEscaped("draft/EXAMPLE=BAD", "value"); err == nil {
+		t.Error("expected an error for an invalid token name")
+	}
+	if err := list.AddEscaped("draft/EXAMPLE", "café"); err == nil {
+		t.Error("expected an error for a non-ASCII value")
+	}
+}
+
+func TestNonASCIIToken(t *testing.T) {
+	list := NewList()
+	list.Add("NETWORK", "Bäd")
+	list.Add("SASL", "yes")
+	if err := list.RegenerateCachedReply(); err == nil {
+		t.Error("expected token generation to reject a non-ASCII value")
+	}
+}

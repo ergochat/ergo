@@ -407,7 +407,7 @@ func (am *AccountManager) Register(client *Client, account string, callbackNames
 
 	var creds AccountCredentials
 	creds.Version = 1
-	err = creds.SetPassphrase(passphrase, am.server.Config().Accounts.Registration.BcryptCost)
+	err = creds.SetPassphrase(passphrase, am.server.Config())
 	if err != nil {
 		return err
 	}
@@ -568,7 +568,7 @@ func (am *AccountManager) setPassword(accountName string, password string, hasPr
 		return errCredsExternallyManaged
 	}
 
-	err = creds.SetPassphrase(password, am.server.Config().Accounts.Registration.BcryptCost)
+	err = creds.SetPassphrase(password, am.server.Config())
 	if err != nil {
 		return err
 	}
@@ -1412,11 +1412,6 @@ func (am *AccountManager) checkPassphrase(accountName, passphrase string) (accou
 		if passwd.CompareHashAndPassword(account.Credentials.PassphraseHash, []byte(passphrase)) != nil {
 			err = errAccountInvalidCredentials
 		}
-		if err == nil && account.Credentials.SCRAMCreds.Iters == 0 {
-			// XXX: if the account was created prior to 2.8, it doesn't have SCRAM credentials;
-			// since we temporarily have access to a valid plaintext password, create them:
-			am.rehashPassword(account.Name, passphrase)
-		}
 	case -1:
 		err = am.checkLegacyPassphrase(migrations.CheckAthemePassphrase, accountName, account.Credentials.PassphraseHash, passphrase)
 	case -2:
@@ -2043,9 +2038,12 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 		delete(am.skeletonToAccount, skeleton)
 	}
 	for _, nick := range additionalNicks {
-		delete(am.nickToAccount, nick)
-		additionalSkel, _ := Skeleton(nick)
-		delete(am.skeletonToAccount, additionalSkel)
+		if cfnick, err := CasefoldName(nick); err == nil {
+			delete(am.nickToAccount, cfnick)
+		}
+		if skel, err := Skeleton(nick); err == nil {
+			delete(am.skeletonToAccount, skel)
+		}
 	}
 
 	if err != nil && !erase {
@@ -2348,18 +2346,6 @@ func (am *AccountManager) Logout(client *Client) {
 	am.accountToClients[casefoldedAccount] = remainingClients
 }
 
-var (
-	// EnabledSaslMechanisms contains the SASL mechanisms that exist and that we support.
-	// This can be moved to some other data structure/place if we need to load/unload mechs later.
-	EnabledSaslMechanisms = map[string]func(*Server, *Client, *Session, []byte, *ResponseBuffer) bool{
-		"PLAIN":         authPlainHandler,
-		"EXTERNAL":      authExternalHandler,
-		"SCRAM-SHA-256": authScramHandler,
-		"OAUTHBEARER":   authOauthBearerHandler,
-		"IRCV3BEARER":   authIRCv3BearerHandler,
-	}
-)
-
 type CredentialsVersion int
 
 const (
@@ -2399,7 +2385,7 @@ func (ac *AccountCredentials) Serialize() (result string, err error) {
 	return string(credText), nil
 }
 
-func (ac *AccountCredentials) SetPassphrase(passphrase string, bcryptCost int) (err error) {
+func (ac *AccountCredentials) SetPassphrase(passphrase string, config *Config) (err error) {
 	if passphrase == "" {
 		ac.PassphraseHash = nil
 		ac.SCRAMCreds = SCRAMCreds{}
@@ -2410,28 +2396,33 @@ func (ac *AccountCredentials) SetPassphrase(passphrase string, bcryptCost int) (
 		return errAccountBadPassphrase
 	}
 
+	bcryptCost := config.Accounts.Registration.BcryptCost
 	ac.PassphraseHash, err = passwd.GenerateFromPassword([]byte(passphrase), bcryptCost)
 	if err != nil {
 		return errAccountBadPassphrase
 	}
 
-	// we can pass an empty account name because it won't actually be incorporated
-	// into the credentials; it's just a quirk of the xdg-go/scram API that the way
-	// to produce server credentials is to call NewClient* and then GetStoredCredentials
-	scramClient, err := scram.SHA256.NewClientUnprepped("", passphrase, "")
-	if err != nil {
-		return errAccountBadPassphrase
-	}
-	salt := make([]byte, 16)
-	rand.Read(salt)
-	// xdg-go/scram says: "Clients have a default minimum PBKDF2 iteration count of 4096."
-	minIters := 4096
-	scramCreds := scramClient.GetStoredCredentials(scram.KeyFactors{Salt: string(salt), Iters: minIters})
-	ac.SCRAMCreds = SCRAMCreds{
-		Salt:      salt,
-		Iters:     minIters,
-		StoredKey: scramCreds.StoredKey,
-		ServerKey: scramCreds.ServerKey,
+	if config.Accounts.enableSCRAM {
+		// we can pass an empty account name because it won't actually be incorporated
+		// into the credentials; it's just a quirk of the xdg-go/scram API that the way
+		// to produce server credentials is to call NewClient* and then GetStoredCredentials
+		scramClient, err := scram.SHA256.NewClientUnprepped("", passphrase, "")
+		if err != nil {
+			return errAccountBadPassphrase
+		}
+		salt := make([]byte, 16)
+		rand.Read(salt)
+		// xdg-go/scram says: "Clients have a default minimum PBKDF2 iteration count of 4096."
+		minIters := 4096
+		scramCreds := scramClient.GetStoredCredentials(scram.KeyFactors{Salt: string(salt), Iters: minIters})
+		ac.SCRAMCreds = SCRAMCreds{
+			Salt:      salt,
+			Iters:     minIters,
+			StoredKey: scramCreds.StoredKey,
+			ServerKey: scramCreds.ServerKey,
+		}
+	} else {
+		ac.SCRAMCreds = SCRAMCreds{}
 	}
 
 	return nil
