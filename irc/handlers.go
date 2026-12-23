@@ -456,19 +456,10 @@ func authExternalHandler(server *Server, client *Client, session *Session, value
 
 // AUTHENTICATE SCRAM-SHA-256
 func authScramHandler(server *Server, client *Client, session *Session, value []byte, rb *ResponseBuffer) bool {
-	success := false
 	continueAuth := true
 	defer func() {
 		if !continueAuth {
-			var username string
-			if !success && session.sasl.scramConv != nil {
-				username = session.sasl.scramConv.Username()
-			}
 			session.sasl.Clear()
-			if !success && username != "" {
-				// we reached, at least, to the point of looking up the creds
-				logPasswordFailure(server, session, "SCRAM", username)
-			}
 		}
 	}()
 
@@ -505,7 +496,6 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 				server.accounts.Login(client, account)
 				// fixupNickEqualsAccount is not needed for unregistered clients
 				sendSuccessfulAccountAuth(nil, client, rb, true)
-				success = true
 			} else {
 				server.logger.Error("internal", "SCRAM succeeded but couldn't load account", authcid, err.Error())
 				rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed"))
@@ -522,9 +512,14 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 	} else {
 		continueAuth = false
 		rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), err.Error())
-		return false
+		switch err {
+		case errNoSCRAMCredentials, errAccountUnverified, errAccountSuspended:
+			// we didn't check a password so don't log
+		default:
+			// assume we checked a password (there may be false positives)
+			logPasswordFailure(server, session, "SCRAM", session.sasl.scramConv.Username())
+		}
 	}
-
 	return false
 }
 
