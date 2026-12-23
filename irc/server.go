@@ -378,6 +378,35 @@ func (server *Server) checkBanScriptExemptSASL(config *Config, session *Session)
 	return authSuccess
 }
 
+// helper for alternative password authentication methods that use the PASS command
+func (server *Server) handleLoginViaPass(config *Config, client *Client, session *Session) {
+	if client.loginViaPassPassword == "" || client.account != "" {
+		return // if we're missing the password, we can try again later
+	}
+	var accountName string
+	switch config.Accounts.LoginViaPassCommand {
+	case LoginViaPassCommandDisabled:
+		return // nothing to do
+	case LoginViaPassCommandEnabled, LoginViaPassCommandUser:
+		accountName = client.loginViaPassAccount
+	case LoginViaPassCommandNick:
+		accountName = client.preregNick
+	}
+	if accountName == "" {
+		return // we may try again later
+	}
+	err := server.accounts.AuthenticateByPassphrase(client, accountName, client.loginViaPassPassword)
+	// whether it succeeded or failed, never try again (PASS is only allowed once per session)
+	client.loginViaPassAccount, client.loginViaPassPassword = "", ""
+	if err == nil {
+		rb := NewResponseBuffer(session)
+		sendSuccessfulAccountAuth(nil, client, rb, true)
+		rb.Send(false)
+	} else {
+		session.Notice(client.t("Unsuccessful attempt to log in via PASS (check your client configuration)"))
+	}
+}
+
 func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	// XXX PROXY or WEBIRC MUST be sent as the first line of the session;
 	// if we are here at all that means we have the final value of the IP
@@ -395,9 +424,12 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		return true
 	}
 
+	config := server.Config()
+
+	server.handleLoginViaPass(config, c, session)
+
 	// client MUST send PASS if necessary, or authenticate with SASL if necessary,
 	// before completing the other registration commands
-	config := server.Config()
 	authOutcome := c.isAuthorized(server, config, session, c.requireSASL)
 	if authOutcome == authSuccess && c.account == "" &&
 		config.Server.IPCheckScript.Enabled && config.Server.IPCheckScript.ExemptSASL {
@@ -476,12 +508,6 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	if len(config.Channels.AutoJoin) > 0 {
 		// only applicable to new clients, not reattaches:
 		server.handleAutojoins(session, config.Channels.AutoJoin)
-	}
-
-	if session.capabilities.Has(caps.Metadata) {
-		rb := NewResponseBuffer(session)
-		syncAllMetadata(server, rb)
-		rb.Send(true)
 	}
 
 	return false
@@ -701,7 +727,7 @@ func (server *Server) rehash() error {
 
 	config, err := LoadConfig(server.configFilename)
 	if err != nil {
-		server.logger.Error("server", "failed to load config file", err.Error())
+		server.logger.Error("server", "Failed to load config file", err.Error())
 		return err
 	}
 
@@ -752,6 +778,10 @@ func (server *Server) applyConfig(config *Config) (err error) {
 			return fmt.Errorf("Cannot change override-services-hostname after launching the server, rehash aborted")
 		} else if !oldConfig.Datastore.MySQL.Enabled && config.Datastore.MySQL.Enabled {
 			return fmt.Errorf("Cannot enable MySQL after launching the server, rehash aborted")
+		} else if !oldConfig.Datastore.PostgreSQL.Enabled && config.Datastore.PostgreSQL.Enabled {
+			return fmt.Errorf("Cannot enable PostgreSQL after launching the server, rehash aborted")
+		} else if !oldConfig.Datastore.SQLite.Enabled && config.Datastore.SQLite.Enabled {
+			return fmt.Errorf("Cannot enable SQLite after launching the server, rehash aborted")
 		} else if oldConfig.Server.MaxLineLen != config.Server.MaxLineLen {
 			return fmt.Errorf("Cannot change max-line-len after launching the server, rehash aborted")
 		} else if oldConfig.Server.IdleTimeouts != config.Server.IdleTimeouts {
@@ -1098,8 +1128,7 @@ func (server *Server) setupListeners(config *Config) (err error) {
 	}
 
 	// update or destroy all existing listeners
-	for addr := range server.listeners {
-		currentListener := server.listeners[addr]
+	for addr, currentListener := range server.listeners {
 		newConfig, stillConfigured := config.Server.trueListeners[addr]
 
 		if stillConfigured {
@@ -1268,10 +1297,15 @@ func (server *Server) ForgetHistory(accountName string) {
 	}
 }
 
-// deletes a message. target is a hint about what buffer it's in (not required for
-// persistent history, where all the msgids are indexed together). if accountName
-// is anything other than "*", it must match the recorded AccountName of the message
-func (server *Server) DeleteMessage(target, msgid, accountName string) (err error) {
+// Deletes a message, enforcing policy/integrity checks. `target` is the
+// name of the channel or DM recipient (validated under canDeleteChannel).
+// `accountName` is the case-unfolded account name of the sender (validated
+// for canDeleteSelf).
+func (server *Server) DeleteMessage(canDelete CanDelete, target, msgid, accountName string) (err error) {
+	if canDelete == canDeleteNone {
+		return history.ErrDisallowed
+	}
+
 	config := server.Config()
 	var hist *history.Buffer
 
@@ -1294,17 +1328,50 @@ func (server *Server) DeleteMessage(target, msgid, accountName string) (err erro
 	}
 
 	if hist == nil {
-		err = server.historyDB.DeleteMsgid(msgid, accountName)
+		// persistent history
+		if canDelete != canDeleteAny {
+			var retrievedTarget string
+			var item history.Item
+			retrievedTarget, item, err = server.historyDB.LoadMsgid(msgid)
+			if err != nil {
+				return
+			}
+			if canDelete == canDeleteChannel {
+				t1, e1 := CasefoldChannel(target)
+				t2, e2 := CasefoldChannel(retrievedTarget)
+				if e1 != nil || e2 != nil || t1 != t2 {
+					err = history.ErrDisallowed
+					return
+				}
+			} else if canDelete == canDeleteSelf {
+				if accountName == "*" || accountName != item.AccountName {
+					err = history.ErrDisallowed
+					return
+				}
+			}
+		}
+		return server.historyDB.DeleteMsgid(msgid)
 	} else {
+		// ephemeral history
 		count := hist.Delete(func(item *history.Item) bool {
-			return item.Message.Msgid == msgid && (accountName == "*" || item.AccountName == accountName)
+			if item.Message.Msgid != msgid {
+				return false
+			}
+			if canDelete == canDeleteSelf {
+				allowed := accountName != "*" && item.AccountName == accountName
+				if !allowed {
+					err = history.ErrDisallowed
+				}
+				return allowed
+			} else {
+				return true
+			}
 		})
-		if count == 0 {
+		if count == 0 && err == nil {
 			err = history.ErrNotFound
 		}
+		return
 	}
-
-	return
 }
 
 func (server *Server) UnfoldName(cfname string) (name string) {

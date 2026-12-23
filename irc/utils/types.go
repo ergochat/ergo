@@ -27,3 +27,8 @@ func SetLiteral[T comparable](elems ...T) HashSet[T] {
 	}
 	return result
 }
+
+func MapContains[K comparable, V any](m map[K]V, k K) bool {
+	_, ok := m[k]
+	return ok
+}

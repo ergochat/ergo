@@ -1281,8 +1281,8 @@ func (am *AccountManager) SetNickReserved(client *Client, nick string, saUnreser
 	// find the affected account, which is usually the client's:
 	account := client.Account()
 	if saUnreserve {
-		// unless this is a sadrop:
-		account := func() string {
+		// unless this is a sadrop, in which case it's the account that owns the nick:
+		account = func() string {
 			am.RLock()
 			defer am.RUnlock()
 			return am.nickToAccount[cfnick]
@@ -1447,8 +1447,21 @@ func (am *AccountManager) rehashPassword(accountName, passphrase string) {
 	}
 }
 
+// loadWithAutocreation loads an account, creating it if it doesn't exist;
+// this is intended for use with externally managed credential systems
+// like auth-script or bearer tokens. if the account exists but is unverified
+// or suspended, we return an error here (unlike LoadAccount) to indicate
+// that login is unavailable.
 func (am *AccountManager) loadWithAutocreation(accountName string, autocreate bool) (account ClientAccount, err error) {
 	account, err = am.LoadAccount(accountName)
+	if err == nil {
+		if !account.Verified {
+			err = errAccountUnverified
+		} else if account.Suspended != nil {
+			err = errAccountSuspended
+		}
+		return
+	}
 	if err == errAccountDoesNotExist && autocreate {
 		err = am.SARegister(accountName, "")
 		if err != nil {
@@ -1475,10 +1488,12 @@ func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName s
 	}
 
 	var account ClientAccount
+	var oper string
 
 	defer func() {
 		if err == nil {
 			am.Login(client, account)
+			am.setAuthenticatorOper(client, oper)
 		}
 	}()
 
@@ -1493,6 +1508,7 @@ func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName s
 			if output.AccountName != "" {
 				accountName = output.AccountName
 			}
+			oper = output.Oper
 			account, err = am.loadWithAutocreation(accountName, config.Accounts.AuthScript.Autocreate)
 			return
 		}
@@ -1524,11 +1540,11 @@ func (am *AccountManager) AuthenticateByOAuthBearer(client *Client, opts oauth2.
 		return &ThrottleError{remainingTime}
 	}
 
-	var username string
+	var username, oper string
 	if config.Accounts.AuthScript.Enabled && config.Accounts.OAuth2.AuthScript {
-		username, err = am.authenticateByOAuthBearerScript(client, config, opts)
+		username, oper, err = am.authenticateByOAuthBearerScript(client, config, opts)
 	} else {
-		username, err = config.Accounts.OAuth2.Introspect(context.Background(), opts.Token)
+		username, oper, err = config.Accounts.OAuth2.Introspect(context.Background(), opts.Token)
 	}
 	if err != nil {
 		return err
@@ -1537,6 +1553,7 @@ func (am *AccountManager) AuthenticateByOAuthBearer(client *Client, opts oauth2.
 	account, err := am.loadWithAutocreation(username, config.Accounts.OAuth2.Autocreate)
 	if err == nil {
 		am.Login(client, account)
+		am.setAuthenticatorOper(client, oper)
 	}
 	return err
 }
@@ -1556,18 +1573,33 @@ func (am *AccountManager) AuthenticateByJWT(client *Client, token string) (err e
 	return err
 }
 
-func (am *AccountManager) authenticateByOAuthBearerScript(client *Client, config *Config, opts oauth2.OAuthBearerOptions) (username string, err error) {
+func (am *AccountManager) authenticateByOAuthBearerScript(client *Client, config *Config, opts oauth2.OAuthBearerOptions) (username, oper string, err error) {
 	output, err := CheckAuthScript(am.server.semaphores.AuthScript, config.Accounts.AuthScript.ScriptConfig,
 		AuthScriptInput{OAuthBearer: &opts, IP: client.IP().String()})
 
 	if err != nil {
 		am.server.logger.Error("internal", "failed shell auth invocation", err.Error())
-		return "", oauth2.ErrInvalidToken
+		return "", "", oauth2.ErrInvalidToken
 	} else if output.Success {
-		return output.AccountName, nil
+		return output.AccountName, output.Oper, nil
 	} else {
-		return "", oauth2.ErrInvalidToken
+		return "", "", oauth2.ErrInvalidToken
 	}
+}
+
+// setAuthenticatorOper records the operator block that an external authenticator
+// (auth-script or OAuth2 introspection) named for this login, to be applied when the
+// client completes registration. Only blocks with `auto: true` can be granted this way.
+func (am *AccountManager) setAuthenticatorOper(client *Client, name string) {
+	if name == "" || client.registered {
+		return
+	}
+	sessions := client.Sessions()
+	if len(sessions) != 1 {
+		am.server.logger.Error("internal", "external oper but the client has multiple sessions", client.Nick(), strconv.Itoa(len(sessions)))
+		return
+	}
+	sessions[0].authenticatorOper = name
 }
 
 // AllNicks returns the uncasefolded nicknames for all accounts, including additional (grouped) nicks.
@@ -2269,6 +2301,16 @@ func (am *AccountManager) applyVhostToClients(account string, result VHostInfo) 
 }
 
 func (am *AccountManager) Login(client *Client, account ClientAccount) {
+	if !account.Verified || account.Suspended != nil {
+		// defensive check, we shouldn't have gotten this far but fail here anyway
+		am.server.logger.Error("accounts", "Login() reached for unverified or suspended account", account.Name, client.Nick())
+		return
+	}
+	if client.Account() != "" {
+		// another defensive check
+		am.server.logger.Error("accounts", "client attempted login to a second account", client.AccountName(), account.Name, client.Nick())
+		return
+	}
 	client.Login(account)
 
 	am.applyVHostInfo(client, account.VHost)
@@ -2408,6 +2450,14 @@ func (am *AccountManager) lookupSCRAMCreds(accountName string) (creds scram.Stor
 
 	acct, err := am.LoadAccount(accountName)
 	if err != nil {
+		return
+	}
+	if !acct.Verified {
+		err = errAccountUnverified
+		return
+	}
+	if acct.Suspended != nil {
+		err = errAccountSuspended
 		return
 	}
 	if acct.Credentials.SCRAMCreds.Iters == 0 {

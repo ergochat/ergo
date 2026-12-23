@@ -8,7 +8,6 @@ package irc
 import (
 	"bytes"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -184,6 +183,37 @@ func (ps *PersistentStatus) UnmarshalYAML(unmarshal func(interface{}) error) err
 	return err
 }
 
+type LoginViaPassCommand uint
+
+const (
+	LoginViaPassCommandDisabled LoginViaPassCommand = iota // disabled
+	LoginViaPassCommandEnabled                             // combined account:password format
+	LoginViaPassCommandUser                                // account name on the USER line
+	LoginViaPassCommandNick                                // account name on the NICK line
+)
+
+func (ls *LoginViaPassCommand) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var orig string
+	var err error
+	if err = unmarshal(&orig); err != nil {
+		return err
+	}
+	switch strings.ToLower(orig) {
+	case "", "false", "no", "n", "off", "disabled":
+		// accept YAML 1.1 aliases for booleans
+		*ls = LoginViaPassCommandDisabled
+	case "true", "yes", "y", "on", "enabled":
+		*ls = LoginViaPassCommandEnabled
+	case "user", "username":
+		*ls = LoginViaPassCommandUser
+	case "nick", "nickname":
+		*ls = LoginViaPassCommandNick
+	default:
+		return fmt.Errorf("invalid value `%s` for login-via-pass-command", orig)
+	}
+	return nil
+}
+
 func persistenceEnabled(serverSetting, clientSetting PersistentStatus) (enabled bool) {
 	if serverSetting == PersistentDisabled {
 		return false
@@ -353,12 +383,13 @@ type AccountConfig struct {
 		Exempted     []string
 		exemptedNets []net.IPNet
 	} `yaml:"require-sasl"`
-	DefaultUserModes    *string `yaml:"default-user-modes"`
-	defaultUserModes    modes.Modes
-	LoginThrottling     ThrottleConfig `yaml:"login-throttling"`
-	SkipServerPassword  bool           `yaml:"skip-server-password"`
-	LoginViaPassCommand bool           `yaml:"login-via-pass-command"`
-	NickReservation     struct {
+	DefaultUserModes        *string `yaml:"default-user-modes"`
+	defaultUserModes        modes.Modes
+	LoginThrottling         ThrottleConfig      `yaml:"login-throttling"`
+	SkipServerPassword      bool                `yaml:"skip-server-password"`
+	LoginViaPassCommand     LoginViaPassCommand `yaml:"login-via-pass-command"`
+	DisableNickservIdentify bool                `yaml:"disable-nickserv-identify"`
+	NickReservation         struct {
 		Enabled                bool
 		AdditionalNickLimit    int `yaml:"additional-nick-limit"`
 		Method                 NickEnforcementMethod
@@ -517,7 +548,12 @@ type Limits struct {
 	TopicLen             int `yaml:"topiclen"`
 	WhowasEntries        int `yaml:"whowas-entries"`
 	RegistrationMessages int `yaml:"registration-messages"`
-	Multiline            struct {
+	Targmax              struct {
+		Privmsg  int `yaml:"privmsg"`
+		Join     int `yaml:"join"`
+		Autojoin int `yaml:"autojoin"`
+	} `yaml:"targmax"`
+	Multiline struct {
 		MaxBytes int `yaml:"max-bytes"`
 		MaxLines int `yaml:"max-lines"`
 	}
@@ -616,6 +652,7 @@ type Config struct {
 			SendUnprefixedSasl bool  `yaml:"send-unprefixed-sasl"`
 			AllowTruncation    *bool `yaml:"allow-truncation"`
 			allowTruncation    bool
+			RplListStart       bool `yaml:"rpl-liststart"`
 		}
 		isupport                 isupport.List
 		IPLimits                 connection_limits.LimiterConfig `yaml:"ip-limits"`
@@ -768,6 +805,11 @@ type Config struct {
 		MaxSubscriptions int `yaml:"max-subscriptions"`
 		Expiration       custime.Duration
 		vapidKeys        *webpush.VAPIDKeys
+		Tags             struct {
+			SendReplies      bool     `yaml:"send-replies"`
+			DMWhitelist      []string `yaml:"dm-whitelist"`
+			ChannelWhitelist []string `yaml:"channel-whitelist"`
+		} `yaml:"tags"`
 	} `yaml:"webpush"`
 
 	Filename string
@@ -942,7 +984,7 @@ func loadTlsConfig(config listenerConfigBlock) (tlsConfig *tls.Config, err error
 	if len(config.TLSCertificates) != 0 {
 		// SNI configuration with multiple certificates
 		for _, certPairConf := range config.TLSCertificates {
-			cert, err := loadCertWithLeaf(certPairConf.Cert, certPairConf.Key)
+			cert, err := tls.LoadX509KeyPair(certPairConf.Cert, certPairConf.Key)
 			if err != nil {
 				return nil, err
 			}
@@ -950,7 +992,7 @@ func loadTlsConfig(config listenerConfigBlock) (tlsConfig *tls.Config, err error
 		}
 	} else if config.TLS.Cert != "" {
 		// normal configuration with one certificate
-		cert, err := loadCertWithLeaf(config.TLS.Cert, config.TLS.Key)
+		cert, err := tls.LoadX509KeyPair(config.TLS.Cert, config.TLS.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -993,20 +1035,6 @@ func tlsMinVersionFromString(version string) uint16 {
 	}
 }
 
-func loadCertWithLeaf(certFile, keyFile string) (cert tls.Certificate, err error) {
-	// LoadX509KeyPair: "On successful return, Certificate.Leaf will be nil because
-	// the parsed form of the certificate is not retained." tls.Config:
-	// "Note: if there are multiple Certificates, and they don't have the
-	// optional field Leaf set, certificate selection will incur a significant
-	// per-handshake performance cost."
-	cert, err = tls.LoadX509KeyPair(certFile, keyFile)
-	if err != nil {
-		return
-	}
-	cert.Leaf, err = x509.ParseCertificate(cert.Certificate[0])
-	return
-}
-
 // prepareListeners populates Config.Server.trueListeners
 func (conf *Config) prepareListeners() (err error) {
 	if len(conf.Server.Listeners) == 0 {
@@ -1032,6 +1060,7 @@ func (conf *Config) prepareListeners() (err error) {
 			return fmt.Errorf("enabling a websocket listener requires the use of server.enforce-utf8")
 		}
 		lconf.HideSTS = block.HideSTS
+		lconf.ProxyAllowedFrom = conf.Server.proxyAllowedFromNets
 		conf.Server.trueListeners[addr] = lconf
 	}
 	return nil
@@ -1079,7 +1108,7 @@ func (config *Config) processAPI() (err error) {
 
 	var tlsConfig *tls.Config
 	if config.API.TLS.Cert != "" {
-		cert, err := loadCertWithLeaf(config.API.TLS.Cert, config.API.TLS.Key)
+		cert, err := tls.LoadX509KeyPair(config.API.TLS.Cert, config.API.TLS.Key)
 		if err != nil {
 			return err
 		}
@@ -1306,6 +1335,16 @@ func LoadConfig(filename string) (config *Config, err error) {
 	if config.Limits.RegistrationMessages == 0 {
 		config.Limits.RegistrationMessages = 1024
 	}
+	// #2505: restore original target limits when these are unset
+	if config.Limits.Targmax.Privmsg <= 0 {
+		config.Limits.Targmax.Privmsg = 4
+	}
+	if config.Limits.Targmax.Join <= 0 {
+		config.Limits.Targmax.Join = 256 // unlimited
+	}
+	if config.Limits.Targmax.Autojoin <= 0 {
+		config.Limits.Targmax.Autojoin = 256
+	}
 	if config.Server.MaxLineLen < DefaultMaxLineLen {
 		config.Server.MaxLineLen = DefaultMaxLineLen
 	}
@@ -1378,6 +1417,12 @@ func LoadConfig(filename string) (config *Config, err error) {
 
 	config.Server.supportedCaps = caps.NewCompleteSet()
 	config.Server.capValues = make(caps.Values)
+
+	// do this first so proxyAllowedFromNets can be included in the listener configs
+	config.Server.proxyAllowedFromNets, err = utils.ParseNetList(config.Server.ProxyAllowedFrom)
+	if err != nil {
+		return nil, fmt.Errorf("Could not parse proxy-allowed-from nets: %v", err.Error())
+	}
 
 	err = config.prepareListeners()
 	if err != nil {
@@ -1556,8 +1601,17 @@ func LoadConfig(filename string) (config *Config, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if config.Accounts.LoginViaPassCommand && !config.Accounts.SkipServerPassword {
-			return nil, errors.New("Using a server password and login-via-pass-command requires skip-server-password as well")
+		switch config.Accounts.LoginViaPassCommand {
+		case LoginViaPassCommandDisabled:
+			// ok
+		case LoginViaPassCommandEnabled:
+			if !config.Accounts.SkipServerPassword {
+				return nil, errors.New("Using a server password and login-via-pass-command requires skip-server-password as well")
+			} // else: OK, they can send either `PASS serverpass` or `PASS alice:hunter2`
+		case LoginViaPassCommandUser, LoginViaPassCommandNick:
+			// this should just be desupported, since these are rare configs and
+			// when combined with a server password they introduce weird edge cases
+			return nil, errors.New("You cannot set a server password together with `login-via-pass-command: user` or `nick`")
 		}
 		// #1634: accounts.registration.allow-before-connect is an auth bypass
 		// for configurations that start from default and then enable server.password
@@ -1573,11 +1627,6 @@ func LoadConfig(filename string) (config *Config, err error) {
 	config.Accounts.RequireSasl.exemptedNets, err = utils.ParseNetList(config.Accounts.RequireSasl.Exempted)
 	if err != nil {
 		return nil, fmt.Errorf("Could not parse require-sasl exempted nets: %v", err.Error())
-	}
-
-	config.Server.proxyAllowedFromNets, err = utils.ParseNetList(config.Server.ProxyAllowedFrom)
-	if err != nil {
-		return nil, fmt.Errorf("Could not parse proxy-allowed-from nets: %v", err.Error())
 	}
 
 	config.Server.secureNets, err = utils.ParseNetList(config.Server.SecureNetDefs)
@@ -1917,9 +1966,6 @@ func (config *Config) isRelaymsgIdentifier(nick string) bool {
 
 // setISupport sets up our RPL_ISUPPORT reply.
 func (config *Config) generateISupport() (err error) {
-	maxTargetsString := strconv.Itoa(maxTargets)
-
-	// add RPL_ISUPPORT tokens
 	isupport := &config.Server.isupport
 	isupport.Initialize()
 	isupport.Add("AWAYLEN", strconv.Itoa(config.Limits.AwayLen))
@@ -1953,7 +1999,8 @@ func (config *Config) generateISupport() (err error) {
 	isupport.Add("INVEX", "")
 	isupport.Add("KICKLEN", strconv.Itoa(config.Limits.KickLen))
 	isupport.Add("MAXLIST", fmt.Sprintf("beI:%s", strconv.Itoa(config.Limits.ChanListModes)))
-	isupport.Add("MAXTARGETS", maxTargetsString)
+	privmsgTargmax := config.Limits.Targmax.Privmsg
+	isupport.Add("MAXTARGETS", strconv.Itoa(privmsgTargmax))
 	isupport.Add("MSGREFTYPES", "msgid,timestamp")
 	isupport.Add("MODES", "")
 	isupport.Add("MONITOR", strconv.Itoa(config.Limits.MonitorEntries))
@@ -1967,7 +2014,14 @@ func (config *Config) generateISupport() (err error) {
 	isupport.Add("SAFELIST", "")
 	isupport.Add("SAFERATE", "")
 	isupport.Add("STATUSMSG", "~&@%+")
-	isupport.Add("TARGMAX", fmt.Sprintf("NAMES:1,LIST:1,KICK:,WHOIS:1,USERHOST:10,PRIVMSG:%s,TAGMSG:%s,NOTICE:%s,MONITOR:%d", maxTargetsString, maxTargetsString, maxTargetsString, config.Limits.MonitorEntries))
+	joinTargmax := config.Limits.Targmax.Join
+	isupport.Add(
+		"TARGMAX",
+		fmt.Sprintf(
+			"NAMES:1,LIST:1,KICK:,WHOIS:1,USERHOST:%d,PRIVMSG:%d,TAGMSG:%d,NOTICE:%d,JOIN:%d,PART:%d,MONITOR:%d",
+			userhostTargmax, privmsgTargmax, privmsgTargmax, privmsgTargmax, joinTargmax, joinTargmax, config.Limits.MonitorEntries,
+		),
+	)
 	isupport.Add("TOPICLEN", strconv.Itoa(config.Limits.TopicLen))
 	if config.Server.Casemapping == i18n.CasemappingPRECIS {
 		isupport.Add("UTF8MAPPING", precisUTF8MappingToken)

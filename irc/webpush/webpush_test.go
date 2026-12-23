@@ -1,6 +1,8 @@
 package webpush
 
 import (
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -26,17 +28,21 @@ func TestBuildPushLine(t *testing.T) {
 	}
 }
 
-func TestBuildPushMessage(t *testing.T) {
+func TestMakePushMessage(t *testing.T) {
 	now, err := time.Parse(utils.IRCv3TimestampFormat, "2025-01-12T01:05:04.422Z")
 	if err != nil {
 		panic(err)
 	}
 
-	lineBytes, err := MakePushMessage("PRIVMSG", "shivaram!~u@kca7nfgniet7q.irc", "shivaram", "#redacted", utils.SplitMessage{
-		Message: "[redacted message contents]",
-		Msgid:   "t8st5bb4b9qhed3zs3pwspinca",
-		Time:    now,
-	})
+	lineBytes, err := MakePushMessage("PRIVMSG", "shivaram!~u@kca7nfgniet7q.irc", "shivaram", "#redacted",
+		utils.SplitMessage{
+			Message: "[redacted message contents]",
+			Msgid:   "t8st5bb4b9qhed3zs3pwspinca",
+			Time:    now,
+		},
+		nil,
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,4 +61,55 @@ func TestBuildPushMessage(t *testing.T) {
 	if line[idx+1:] != ":shivaram!~u@kca7nfgniet7q.irc PRIVMSG #redacted :[redacted message contents]" {
 		t.Fatal("bad line")
 	}
+}
+
+func assertEqual(supplied, expected interface{}) {
+	if !reflect.DeepEqual(supplied, expected) {
+		panic(fmt.Sprintf("expected %v but got %v", expected, supplied))
+	}
+}
+
+func TestMakePushMessageTags(t *testing.T) {
+	nowStr := "2025-01-12T01:05:04.422Z"
+	now, err := time.Parse(utils.IRCv3TimestampFormat, nowStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	msg := utils.SplitMessage{
+		// Message is left empty for TAGMSG
+		Msgid: "t8st5bb4b9qhed3zs3pwspinca",
+		Time:  now,
+	}
+
+	clientOnlyTags := map[string]string{
+		"+reply":                 "nc2bajuahvm8athuuzer4h8p4w",
+		"+ergo.chat/whitelisted": "",
+		"+ergo.chat/ignored":     "ignoreme",
+	}
+
+	customTagWhitelist := []string{"+ergo.chat/whitelisted"}
+	source := "shivaram!~u!kca7nfgniet7q.irc"
+	pushMsgBytes, err := MakePushMessage("TAGMSG", source, "shivaram", "vivi_", msg, clientOnlyTags, customTagWhitelist)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := ircmsg.ParseLineStrict(string(pushMsgBytes), true, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEqual(parsed.Source, source)
+	assertEqual(parsed.Command, "TAGMSG")
+	assertEqual(parsed.Params, []string{"vivi_"})
+	_, timeTag := parsed.GetTag("time")
+	assertEqual(timeTag, nowStr)
+	_, accountTag := parsed.GetTag("account")
+	assertEqual(accountTag, "shivaram")
+	found, _ := parsed.GetTag("+reply")
+	assertEqual(found, true)
+	found, _ = parsed.GetTag("+ergo.chat/whitelisted")
+	assertEqual(found, true)
+	found, _ = parsed.GetTag("+ergo.chat/ignored")
+	assertEqual(found, false)
 }

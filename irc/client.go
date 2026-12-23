@@ -131,6 +131,8 @@ type Client struct {
 	pushQueue               pushQueue
 	metadata                map[string]string
 	metadataThrottle        connection_limits.ThrottleDetails
+	loginViaPassAccount     string
+	loginViaPassPassword    string
 }
 
 type saslStatus struct {
@@ -166,6 +168,9 @@ const (
 type Session struct {
 	client *Client
 
+	// operator block granted by an external authenticator, applied on registration
+	authenticatorOper string
+
 	connID string // identifies the connection in debug logs
 
 	deviceID string
@@ -199,6 +204,8 @@ type Session struct {
 	batchCounter atomic.Uint32
 
 	isupportSentPrereg bool
+
+	hasIssuedJoin bool
 
 	quitMessage string
 
@@ -1733,18 +1740,33 @@ func (client *Client) CheckInvited(casefoldedChannel string, createdTime time.Ti
 	return
 }
 
-// Implements auto-oper by certfp (scans for an auto-eligible operator block that matches
+// Implements auto-oper, either with the operator block that an external authenticator
+// granted at login, or by certfp (scans for an auto-eligible operator block that matches
 // the client's cert, then applies it).
 func (client *Client) attemptAutoOper(session *Session) {
-	if session.certfp == "" || client.HasMode(modes.Operator) {
+	if client.HasMode(modes.Operator) {
 		return
 	}
-	for _, oper := range client.server.Config().operators {
-		if oper.Auto && oper.Pass == nil && oper.Certfp != "" && oper.Certfp == session.certfp {
-			rb := NewResponseBuffer(session)
-			applyOper(client, oper, rb)
-			rb.Send(true)
-			return
+	if session.authenticatorOper != "" && client.LoggedIntoAccount() {
+		if operName, err := CasefoldName(session.authenticatorOper); err == nil {
+			config := client.server.Config()
+			if oper := config.operators[operName]; oper != nil && oper.Auto {
+				rb := NewResponseBuffer(session)
+				applyOper(client, oper, rb)
+				rb.Send(true)
+				return
+			}
+		}
+		client.server.logger.Warning("opers", "operator from external auth invalid for auto-oper", session.authenticatorOper)
+	}
+	if session.certfp != "" {
+		for _, oper := range client.server.Config().operators {
+			if oper.Auto && oper.Pass == nil && oper.Certfp != "" && oper.Certfp == session.certfp {
+				rb := NewResponseBuffer(session)
+				applyOper(client, oper, rb)
+				rb.Send(true)
+				return
+			}
 		}
 	}
 }
@@ -2124,7 +2146,7 @@ func (client *Client) sendPush(endpoint string, keys webpush.Keys, urgency webpu
 	ctx, cancel := context.WithTimeout(context.Background(), config.WebPush.Timeout)
 	defer cancel()
 
-	err := webpush.SendWebPush(ctx, endpoint, keys, config.WebPush.vapidKeys, webpush.UrgencyHigh, config.WebPush.Subscriber, msg)
+	err := webpush.SendWebPush(ctx, endpoint, keys, config.WebPush.vapidKeys, urgency, config.WebPush.Subscriber, msg)
 	if err == nil {
 		client.server.logger.Debug("webpush", "dispatched push to client", client.Nick(), endpoint)
 	} else {

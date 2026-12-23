@@ -38,6 +38,14 @@ import (
 	"github.com/ergochat/ergo/irc/webpush"
 )
 
+const (
+	// maxLastArgLength is used to limit the length of joined final parameters
+	// that can be wrapped over multiple lines (e.g. MONITOR lists). this saves us
+	// from having to do byte math on individual responses. very long server names
+	// might break this:
+	maxLastArgLength = 400
+)
+
 var (
 	endOfPaginationTag = map[string]string{
 		caps.ChathistoryEndOfPaginationTag: "",
@@ -586,6 +594,10 @@ func batchHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 }
 
 func batchHandlerMultiline(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
+	if !client.registered {
+		rb.Add(nil, server.name, ERR_NOTREGISTERED, "*", client.t("You need to register before you can use that command"))
+		return false
+	}
 	tag := msg.Params[0]
 	fail := false
 	sendErrors := rb.session.multilineBatch.command != "NOTICE"
@@ -1476,6 +1488,9 @@ func isupportHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 
 // JOIN <channel>{,<channel>} [<key>{,<key>}]
 func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
+	hasIssuedJoin := rb.session.hasIssuedJoin
+	rb.session.hasIssuedJoin = true
+
 	// #1417: allow `JOIN 0` with a confirmation code
 	if msg.Params[0] == "0" {
 		expectedCode := utils.ConfirmationCode("", rb.session.ctime)
@@ -1489,6 +1504,14 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		return false
 	}
 
+	var targmax int
+	config := server.Config()
+	if !hasIssuedJoin {
+		targmax = max(config.Limits.Targmax.Join, config.Limits.Targmax.Autojoin)
+	} else {
+		targmax = config.Limits.Targmax.Join
+	}
+
 	// handle regular JOINs
 	channels := strings.Split(msg.Params[0], ",")
 	var keys []string
@@ -1497,6 +1520,10 @@ func joinHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	}
 
 	for i, name := range channels {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(name), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "JOIN", targmax))
+			break
+		}
 		if name == "" {
 			continue // #679
 		}
@@ -1936,7 +1963,12 @@ func listHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	nick := client.Nick()
 	rplList := func(channel *Channel) {
 		members, name, topic := channel.listData()
-		rb.Add(nil, client.server.name, RPL_LIST, nick, name, strconv.Itoa(members), topic)
+		rb.Add(nil, server.name, RPL_LIST, nick, name, strconv.Itoa(members), topic)
+	}
+
+	if config.Server.Compatibility.RplListStart {
+		// sic in RFC1459:
+		rb.Add(nil, server.name, RPL_LISTSTART, nick, "Channel", "Users  Name")
 	}
 
 	clientIsOp := client.HasRoleCapabs("sajoin")
@@ -1965,7 +1997,7 @@ func listHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			}
 		}
 	}
-	rb.Add(nil, server.name, RPL_LISTEND, client.nick, client.t("End of LIST"))
+	rb.Add(nil, server.name, RPL_LISTEND, nick, client.t("End of LIST"))
 	return false
 }
 
@@ -2448,13 +2480,16 @@ func messageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 		return false
 	}
 
+	config := server.Config()
+	targmax := config.Limits.Targmax.Privmsg
 	for i, targetString := range targets {
-		// max of four targets per privmsg
-		if i == maxTargets {
+		if i >= targmax {
+			if histType != history.Notice {
+				rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(targetString), fmt.Sprintf(client.t("Command %s takes at most %d targets"), msg.Command, targmax))
+			}
 			break
 		}
 
-		config := server.Config()
 		if config.isRelaymsgIdentifier(targetString) {
 			if histType == history.Privmsg {
 				rb.Add(nil, server.name, ERR_NOSUCHNICK, client.Nick(), targetString, client.t("Relayed users cannot receive private messages"))
@@ -2601,19 +2636,18 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 		}
 
 		config := server.Config()
-		if !config.History.Enabled {
-			return
+		if config.History.Enabled {
+			item := history.Item{
+				Type:    histType,
+				Message: message,
+				Tags:    tags,
+				IsBot:   isBot,
+			}
+			client.addHistoryItem(user, item, &details, &tDetails, config)
 		}
-		item := history.Item{
-			Type:    histType,
-			Message: message,
-			Tags:    tags,
-			IsBot:   isBot,
-		}
-		client.addHistoryItem(user, item, &details, &tDetails, config)
 
-		if config.WebPush.Enabled && histType != history.Tagmsg && user.hasPushSubscriptions() && client != user {
-			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message)
+		if messageIsWebpushEligible(config, histType, true, tags) && user.hasPushSubscriptions() && client != user {
+			pushMsgBytes, err := webpush.MakePushMessage(command, nickMaskString, accountName, tnick, message, tags, config.WebPush.Tags.DMWhitelist)
 			if err == nil {
 				user.dispatchPushMessage(pushMessage{
 					msg:      pushMsgBytes,
@@ -2625,6 +2659,33 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 				server.logger.Error("internal", "can't serialize push message", err.Error())
 			}
 		}
+	}
+}
+
+func messageIsWebpushEligible(config *Config, histType history.ItemType, dm bool, clientOnlyTags map[string]string) bool {
+	if !config.WebPush.Enabled {
+		return false
+	}
+	switch histType {
+	case history.Privmsg, history.Notice:
+		return true
+	case history.Tagmsg:
+		if config.WebPush.Tags.SendReplies {
+			if utils.MapContains(clientOnlyTags, "+reply") &&
+				(utils.MapContains(clientOnlyTags, "+draft/react") || utils.MapContains(clientOnlyTags, "+react")) {
+				return true
+			}
+		}
+		if dm {
+			for _, tag := range config.WebPush.Tags.DMWhitelist {
+				if _, ok := clientOnlyTags[tag]; ok {
+					return true
+				}
+			}
+		}
+		return false
+	default:
+		return false
 	}
 }
 
@@ -2807,13 +2868,19 @@ func partHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		reason = msg.Params[1]
 	}
 
-	for _, chname := range channels {
+	config := server.Config()
+	targmax := config.Limits.Targmax.Join
+	for i, chname := range channels {
+		if i >= targmax {
+			rb.Add(nil, server.name, ERR_TOOMANYTARGETS, client.Nick(), utils.SafeErrorParam(chname), fmt.Sprintf(client.t("Command %s takes at most %d targets"), "PART", targmax))
+			break
+		}
 		if chname == "" {
 			continue // #679
 		}
 		err := server.channels.Part(client, chname, reason, rb)
 		if err == errNoSuchChannel {
-			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(chname), client.t("No such channel"))
+			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(chname), client.t("No such channel"))
 		}
 	}
 	return false
@@ -2834,34 +2901,33 @@ func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	password := msg.Params[0]
 	config := server.Config()
 
-	if config.Accounts.LoginViaPassCommand {
+	switch config.Accounts.LoginViaPassCommand {
+	case LoginViaPassCommandEnabled:
 		colonIndex := strings.IndexByte(password, ':')
-		if colonIndex != -1 && client.Account() == "" {
+		if colonIndex != -1 && client.account == "" {
 			account, accountPass := password[:colonIndex], password[colonIndex+1:]
 			if strudelIndex := strings.IndexByte(account, '@'); strudelIndex != -1 {
 				account, rb.session.deviceID = account[:strudelIndex], account[strudelIndex+1:]
 			}
-			err := server.accounts.AuthenticateByPassphrase(client, account, accountPass)
-			if err == nil {
-				sendSuccessfulAccountAuth(nil, client, rb, true)
-				// login-via-pass-command entails that we do not need to check
-				// an actual server password (either no password or skip-server-password)
-				rb.session.passStatus = serverPassSuccessful
-				return false
-			}
+			client.loginViaPassAccount = account
+			client.loginViaPassPassword = accountPass
 		}
-	}
-	// if login-via-PASS failed for any reason, proceed to try and interpret the
-	// provided password as the server password
-
-	serverPassword := config.Server.passwordBytes
-
-	// if no password exists, skip checking
-	if serverPassword == nil {
+	case LoginViaPassCommandUser, LoginViaPassCommandNick:
+		client.loginViaPassPassword = password
+		// we know there is no real server password via config validation
+		rb.session.passStatus = serverPassSuccessful
 		return false
 	}
 
-	// check the provided password
+	// we may try to log in to the user's account later using the saved credentials,
+	// but we also need to try `password` as the server password
+	serverPassword := config.Server.passwordBytes
+	// if no password exists, skip checking
+	if serverPassword == nil {
+		rb.session.passStatus = serverPassSuccessful
+		return false
+	}
+
 	if bcrypt.CompareHashAndPassword(serverPassword, []byte(password)) == nil {
 		rb.session.passStatus = serverPassSuccessful
 	} else {
@@ -2943,7 +3009,7 @@ func redactHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 	var canDelete CanDelete
 
 	msgid := utils.GenerateSecretToken()
-	time := time.Now().UTC().Round(0)
+	now := time.Now().UTC().Round(0)
 	details := client.Details()
 	isBot := client.HasMode(modes.Bot)
 
@@ -2978,7 +3044,7 @@ func redactHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 		}
 	}
 
-	err := server.DeleteMessage(target, targetmsgid, accountName)
+	err := server.DeleteMessage(canDelete, target, targetmsgid, accountName)
 	switch err {
 	case history.ErrNotFound:
 		rb.Add(nil, server.name, "FAIL", "REDACT", "UNKNOWN_MSGID", utils.SafeErrorParam(target), utils.SafeErrorParam(targetmsgid), client.t("This message does not exist or is too old"))
@@ -3001,7 +3067,7 @@ func redactHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 	if target[0] != '#' {
 		// If this is a PM, we just removed the message from the buffer of the other party;
 		// now we have to remove it from the buffer of the client who sent the REDACT command
-		err := server.DeleteMessage(client.Nick(), targetmsgid, accountName)
+		err := server.DeleteMessage(canDelete, client.Nick(), targetmsgid, accountName)
 
 		// ErrNotFound is expected if both clients are using persistent history
 		if err != nil && err != history.ErrNotFound {
@@ -3015,14 +3081,19 @@ func redactHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 		}
 	}
 
+	var params []string
+	if reasonPresent {
+		params = []string{target, targetmsgid, reason}
+	} else {
+		params = []string{target, targetmsgid}
+	}
+
+	rb.AddFromClient(now, msgid, details.nickMask, details.accountName, isBot, nil, "REDACT", params...)
+
 	for _, member := range members {
 		for _, session := range member.Sessions() {
-			if session.capabilities.Has(caps.MessageRedaction) {
-				if reasonPresent {
-					session.sendFromClientInternal(false, time, msgid, details.nickMask, details.accountName, isBot, nil, "REDACT", target, targetmsgid, reason)
-				} else {
-					session.sendFromClientInternal(false, time, msgid, details.nickMask, details.accountName, isBot, nil, "REDACT", target, targetmsgid)
-				}
+			if session.capabilities.Has(caps.MessageRedaction) && session != rb.session {
+				session.sendFromClientInternal(false, now, msgid, details.nickMask, details.accountName, isBot, nil, "REDACT", params...)
 			} else {
 				// If we wanted to send a fallback to clients which do not support
 				// draft/message-redaction, we would do it from here.
@@ -4160,20 +4231,15 @@ func userHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		realname = ircmsg.TruncateUTF8Safe(realname, config.Limits.RealnameLen)
 	}
 
-	// #843: we accept either: `USER user:pass@clientid` or `USER user@clientid`
+	// parse `USER user@clientid * * realname`
 	if strudelIndex := strings.IndexByte(username, '@'); strudelIndex != -1 {
 		username, rb.session.deviceID = username[:strudelIndex], username[strudelIndex+1:]
-		if colonIndex := strings.IndexByte(username, ':'); colonIndex != -1 {
-			var password string
-			username, password = username[:colonIndex], username[colonIndex+1:]
-			err := server.accounts.AuthenticateByPassphrase(client, username, password)
-			if err == nil {
-				sendSuccessfulAccountAuth(nil, client, rb, true)
-			} else {
-				// this is wrong, but send something for debugging that will show up in a raw transcript
-				rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
-			}
-		}
+	}
+
+	if config.Accounts.LoginViaPassCommand == LoginViaPassCommandUser {
+		// stash the provided username here verbatim. we can't use (*Client).username
+		// because it is affected by coerce-ident
+		client.loginViaPassAccount = username
 	}
 
 	err := client.SetNames(username, realname, false)
@@ -4202,6 +4268,10 @@ func operStatusVisible(client, target *Client, hasPrivs bool) bool {
 	return !targetOper.Hidden
 }
 
+const (
+	userhostTargmax = 10
+)
+
 // USERHOST <nickname>{ <nickname>}
 func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	hasPrivs := client.HasMode(modes.Operator)
@@ -4210,7 +4280,7 @@ func userhostHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 	var tl utils.TokenLineBuilder
 	tl.Initialize(maxLastArgLength, " ")
 	for i, nickname := range msg.Params {
-		if i >= 10 {
+		if i >= userhostTargmax {
 			break
 		}
 

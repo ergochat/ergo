@@ -546,11 +546,13 @@ func (a *ergoAPI) handleAccountList(w http.ResponseWriter, r *http.Request) {
 
 type apiStatusResponse struct {
 	apiGenericResponse
-	Version   string `json:"version"`
-	GoVersion string `json:"go_version"`
-	Commit    string `json:"commit,omitempty"`
-	StartTime string `json:"start_time"`
-	Users     struct {
+	Version    string `json:"version"`
+	GoVersion  string `json:"goVersion"`
+	GoVersion_ string `json:"go_version"`
+	Commit     string `json:"commit,omitempty"`
+	StartTime  string `json:"startTime"`
+	StartTime_ string `json:"start_time"`
+	Users      struct {
 		Total     int `json:"total"`
 		Invisible int `json:"invisible"`
 		Operators int `json:"operators"`
@@ -565,12 +567,15 @@ func (a *ergoAPI) handleStatus(w http.ResponseWriter, r *http.Request) {
 	server := a.server
 	stats := server.stats.GetValues()
 
+	startTime := server.ctime.Format(utils.IRCv3TimestampFormat)
 	response := apiStatusResponse{
 		apiGenericResponse: apiGenericResponse{Success: true},
 		Version:            SemVer,
 		GoVersion:          runtime.Version(),
+		GoVersion_:         runtime.Version(),
 		Commit:             Commit,
-		StartTime:          server.ctime.Format(utils.IRCv3TimestampFormat),
+		StartTime:          startTime,
+		StartTime_:         startTime,
 	}
 
 	response.Users.Total = stats.Total
@@ -631,23 +636,25 @@ type apiWhoisRequest struct {
 }
 
 type apiWhoisChannelData struct {
-	Name     string `json:"name"`
-	Mode     string `json:"mode,omitempty"`
-	JoinTime string `json:"join_time"`
+	Name      string `json:"name"`
+	Mode      string `json:"mode,omitempty"`
+	JoinTime  string `json:"joinTime"`
+	JoinTime_ string `json:"join_time"`
 }
 
 type apiWhoisResponse struct {
 	apiGenericResponse
-	Present      bool                  `json:"present"`
-	Nickname     string                `json:"nickname,omitempty"`
-	Username     string                `json:"username,omitempty"`
-	Hostname     string                `json:"hostname,omitempty"`
-	Realname     string                `json:"realname,omitempty"`
-	Account      string                `json:"account"`
-	Modes        string                `json:"modes,omitempty"`
-	Away         string                `json:"away,omitempty"`
-	Channels     []apiWhoisChannelData `json:"channels"`
-	SessionCount int                   `json:"session_count"`
+	Present       bool                  `json:"present"`
+	Nickname      string                `json:"nickname,omitempty"`
+	Username      string                `json:"username,omitempty"`
+	Hostname      string                `json:"hostname,omitempty"`
+	Realname      string                `json:"realname,omitempty"`
+	Account       string                `json:"account"`
+	Modes         string                `json:"modes,omitempty"`
+	Away          string                `json:"away,omitempty"`
+	Channels      []apiWhoisChannelData `json:"channels"`
+	SessionCount  int                   `json:"sessionCount"`
+	SessionCount_ int                   `json:"session_count"`
 }
 
 func (a *ergoAPI) handleWhois(w http.ResponseWriter, r *http.Request) {
@@ -676,6 +683,7 @@ func (a *ergoAPI) handleWhois(w http.ResponseWriter, r *http.Request) {
 			response.Away = awayMsg
 		}
 		response.SessionCount = len(client.Sessions())
+		response.SessionCount_ = response.SessionCount
 
 		channels := client.Channels()
 		response.Channels = make([]apiWhoisChannelData, 0, len(channels))
@@ -684,9 +692,11 @@ func (a *ergoAPI) handleWhois(w http.ResponseWriter, r *http.Request) {
 			if !present {
 				continue
 			}
+			joinTimeStr := joinTime.Format(utils.IRCv3TimestampFormat)
 			chData := apiWhoisChannelData{
-				Name:     channel.Name(),
-				JoinTime: joinTime.Format(utils.IRCv3TimestampFormat),
+				Name:      channel.Name(),
+				JoinTime:  joinTimeStr,
+				JoinTime_: joinTimeStr,
 			}
 			for _, m := range modes.ChannelUserModes {
 				if slices.Contains(cModes, m) {

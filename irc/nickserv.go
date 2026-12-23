@@ -829,6 +829,11 @@ func nsLoginThrottleCheck(service *ircService, client *Client, rb *ResponseBuffe
 }
 
 func nsIdentifyHandler(service *ircService, server *Server, client *Client, command string, params []string, rb *ResponseBuffer) {
+	if server.Config().Accounts.DisableNickservIdentify {
+		service.Notice(rb, client.t("NICKSERV IDENTIFY is disabled; try logging out and logging back in with SASL"))
+		return
+	}
+
 	if client.LoggedIntoAccount() {
 		service.Notice(rb, client.t("You're already logged into an account"))
 		return
@@ -1630,7 +1635,7 @@ func nsSendpassHandler(service *ircService, server *Server, client *Client, comm
 		message = `Try again later`
 	default:
 		server.logger.Error("services", "error in NS SENDPASS", err.Error())
-		message = `An error occurred`
+		message = `An error occurred; if you self-host your email, check your logs.`
 	}
 	rb.Notice(client.t(message))
 }

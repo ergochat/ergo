@@ -221,6 +221,9 @@ func ComposeMail(config MailtoConfig, recipient, subject string) (message bytes.
 	}
 	fmt.Fprintf(&message, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&message, "Subject: %s\r\n", subject)
+	message.WriteString("MIME-Version: 1.0\r\n")
+	message.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	message.WriteString("Auto-Submitted: auto-generated\r\n")
 	message.WriteString("\r\n") // blank line: end headers, begin message body
 	return message
 }

@@ -209,11 +209,8 @@ func (wl *WSListener) handle(w http.ResponseWriter, r *http.Request) {
 
 // validate conn.ProxiedIP and conn.Secure against config, HTTP headers, etc.
 func confirmProxyData(conn *utils.WrappedConn, remoteAddr, xForwardedFor, xForwardedProto string, config *Config) {
-	if conn.ProxiedIP != nil {
-		if !utils.IPInNets(utils.AddrToIP(conn.RemoteAddr()), config.Server.proxyAllowedFromNets) {
-			conn.ProxiedIP = nil
-		}
-	} else if xForwardedFor != "" {
+	// conn.ProxiedIP was already validated to come from a trusted source
+	if conn.ProxiedIP == nil && xForwardedFor != "" {
 		proxiedIP := utils.HandleXForwardedFor(remoteAddr, xForwardedFor, config.Server.proxyAllowedFromNets)
 		// don't set proxied IP if it is redundant with the actual IP
 		if proxiedIP != nil && !proxiedIP.Equal(utils.AddrToIP(conn.RemoteAddr())) {

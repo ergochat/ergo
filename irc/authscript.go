@@ -37,6 +37,8 @@ type AuthScriptOutput struct {
 	AccountName string `json:"accountName"`
 	Success     bool   `json:"success"`
 	Error       string `json:"error"`
+	// name of an operator block with `auto: true` to grant on registration
+	Oper string `json:"oper"`
 }
 
 func CheckAuthScript(sem utils.Semaphore, config ScriptConfig, input AuthScriptInput) (output AuthScriptOutput, err error) {

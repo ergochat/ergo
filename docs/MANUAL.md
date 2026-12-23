@@ -777,13 +777,13 @@ will return an extra response of `RPL_WHOISBOT` with the numeric `335` which can
 
 ### +T - No CTCPs
 
-If this mode is set, you will not recieve CTCP messages.
+If this mode is set, you will not receive CTCP messages.
 
 To set this mode on yourself:
 
     /mode dan +T
 
-To unset this mode and recieve CTCP messages:
+To unset this mode and receive CTCP messages:
 
     /mode dan -T
 
@@ -1238,6 +1238,7 @@ The script must print a single line (`\n`-terminated) to its output and exit. Th
 * `success`, a boolean indicating whether the authentication was successful
 * `accountName`, a string containing the normalized account name (in the case of passphrase-based authentication, it is permissible to return the empty string or omit the value)
 * `error`, containing a human-readable description of the authentication error to be logged if applicable
+* `oper`, optionally, the name of an operator block with `auto: true` to grant to the user when they finish connecting (honored for passphrase-based and OAuth2 authentication)
 
 Here is a toy example of an authentication script in Python that checks that the account name and the password are equal (and rejects any attempts to authenticate via certfp):
 

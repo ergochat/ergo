@@ -134,7 +134,7 @@ server:
     # channel names, account names, etc.), and how they are normalized for case.
     # the recommended default is 'ascii' (traditional ASCII-only identifiers).
     # the other options are 'precis', which allows UTF8 identifiers that are "sane"
-    # (according to UFC 8265), with additional mitigations for homoglyph attacks,
+    # (according to RFC 8265), with additional mitigations for homoglyph attacks,
     # 'permissive', which allows identifiers containing unusual characters like
     # emoji, at the cost of increased vulnerability to homoglyph attacks and potential
     # client compatibility problems, and the legacy mappings 'rfc1459' and
@@ -208,10 +208,10 @@ server:
         # possibility of real users being silently spoofed
         available-to-chanops: true
 
-    # IPs/CIDRs the PROXY command can be used from
-    # This should be restricted to localhost (127.0.0.1/8, ::1/128, and unix sockets).
-    # Unless you have a good reason. you should also add these addresses to the
-    # connection limits and throttling exemption lists.
+    # IPs/CIDRs the PROXY protocol is accepted from.
+    # This should be restricted to localhost (127.0.0.1/8, ::1/128, and unix sockets);
+    # if you are deploying a reverse proxy on a trusted IP, you must add it here
+    # as well. Any IP added here should also be added to `server.ip-limits.exempted`.
     proxy-allowed-from:
         - localhost
         # - "192.168.1.1"
@@ -264,6 +264,12 @@ server:
         # and return an error to the client. (note that this option defaults to true
         # when unset.)
         allow-truncation: false
+
+        # 321 RPL_LISTSTART is optional at the beginning of the LIST response,
+        # and as per Modern, "clients MUST NOT depend on receiving it." Set this
+        # for compatibility with unpatchable legacy clients who would otherwise
+        # misinterpret the response.
+        rpl-liststart: false
 
     # IP-based DoS protection
     ip-limits:
@@ -430,8 +436,9 @@ accounts:
             # number of attempts allowed within the window
             max-attempts: 30
 
-        # this is the bcrypt cost we'll use for account passwords
-        # (note that 4 is the lowest value allowed by the bcrypt library)
+        # bcrypt cost parameter for hashing account passwords (between 4 and 31):
+        # 4 is recommended because Ergo hashes passwords very frequently compared to
+        # typical web applications
         bcrypt-cost: 4
 
         # length of time a user has to verify their account before it can be re-registered
@@ -495,9 +502,18 @@ accounts:
     # PASS as well, so it can be configured to authenticate with SASL only.
     skip-server-password: false
 
-    # enable login to accounts via the PASS command, e.g., PASS account:password
-    # this is useful for compatibility with old clients that don't support SASL
+    # enable login to accounts via the PASS (server password) command,
+    # for compatibility with old clients that don't support SASL.
+    # when set to `true`, the user sends `accountname:accountpassword`
+    # as the server password. The other possibilities are `false`
+    # (disabled, default when unset), `user` (the account name is sent
+    # on the USER line and the account password on the PASS line), and
+    # `nick` (the account name is sent on the NICK line and the account
+    # password on the PASS line).
     login-via-pass-command: true
+
+    # disable login via NICKSERV IDENTIFY, requiring SASL instead:
+    disable-nickserv-identify: false
 
     # advertise the SCRAM-SHA-256 authentication method. set to false in case of
     # compatibility issues with certain clients:
@@ -642,6 +658,9 @@ accounts:
         # omit for auth method `none`; required for auth method `client_secret_basic`:
         client-id: "ergo"
         client-secret: "4TA0I7mJ3fUUcW05KJiODg"
+        # optional: a string field of the introspection response that names an operator
+        # block (with `auto: true`) to grant to the user when they connect:
+        #oper-claim: "irc_oper"
 
     # support for login via JWT bearer tokens
     jwt-auth:
@@ -784,8 +803,15 @@ opers:
         # required to /OPER. if you comment out the password hash above, then you can
         # /OPER without a password.
         #certfp: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
-        # if 'auto' is set (and no password hash is set), operator permissions will be
-        # granted automatically as soon as you connect with the right fingerprint.
+
+        # 'auto' allows automatic granting of operator permissions on login, without
+        #  an explicit /OPER command:
+        #    * if a certfp is configured without a password, anyone connecting with
+        #      that certificate will gain operator status
+        #    * external authentication systems can grant operator status, ignoring
+        #      local certfp and password checks. an auth-script can send the operator
+        #      name in the `oper` field of the response, and OAuth2 introspection in
+        #      the field named by `oper-claim.
         #auto: true
 
     # example of a moderator named 'alice'
@@ -931,7 +957,7 @@ languages:
     # which directory contains our language files
     path: languages
 
-# limits - these need to be the same across the network
+# limits on field lengths and data size
 limits:
     # nicklen is the max nick length allowed
     nicklen: 32
@@ -966,6 +992,17 @@ limits:
     # maximum number of messages to accept during registration (prevents
     # DoS / resource exhaustion attacks):
     registration-messages: 1024
+
+    # maximum number of targets accepted for multi-target commands (joined with `,`)
+    targmax:
+        # PRIVMSG, NOTICE, and TAGMSG
+        privmsg: 1
+        # JOIN and PART
+        join: 4
+        # as a special case, we allow joining a large number of channels on initial connect
+        # (many clients send a large multi-target JOIN to avoid fakelag, often without
+        # respecting the TARGMAX 005):
+        autojoin: 15
 
     # message length limits for the new multiline cap
     multiline:
@@ -1161,6 +1198,8 @@ history:
         whitelist:
             - "+draft/react"
             - "+react"
+            - "+draft/unreact"
+            - "+unreact"
 
         # if `default` is true, don't store TAGMSG containing any of these tags:
         #blacklist:
@@ -1207,6 +1246,19 @@ webpush:
     # by the client reconnecting to IRC. we also detect whether the client is no longer
     # successfully receiving push messages.
     expiration: 14d
+    tags:
+        # include messages sent as replies (the +reply client-only tag) to the user,
+        # including reactions (the +draft/react client-only tag):
+        send-replies: false
+        # Direct messages containing these tags will be pushed to the recipient,
+        # and the tag will be included in the pushed message:
+        dm-whitelist:
+            # - "+draft/videocall"
+        # these tags will be included in pushed channel messages (but by themselves,
+        # they do not cause the message to be pushed; only highlights and replies
+        # can do that)
+        channel-whitelist:
+            # - "+example.com/example"
 
 # HTTP API. we strongly recommend leaving this disabled unless you have a specific
 # need for it.

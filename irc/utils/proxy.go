@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -28,9 +29,10 @@ var (
 // ListenerConfig is all the information about how to process
 // incoming IRC connections on a listener.
 type ListenerConfig struct {
-	TLSConfig     *tls.Config
-	ProxyDeadline time.Duration
-	RequireProxy  bool
+	TLSConfig        *tls.Config
+	ProxyDeadline    time.Duration
+	RequireProxy     bool
+	ProxyAllowedFrom []net.IPNet
 	// these are just metadata for easier tracking,
 	// they are not used by ReloadableListener:
 	Tor       bool
@@ -244,15 +246,19 @@ func (rl *ReloadableListener) Accept() (conn net.Conn, err error) {
 	var proxiedIP net.IP
 	var proxyError error
 	if config.RequireProxy {
-		// this will occur synchronously on the goroutine calling Accept(),
-		// but that's OK because this listener *requires* a PROXY line,
-		// therefore it must be used with proxies that always send the line
-		// and we won't get slowloris'ed waiting for the client response
-		proxyLine, err := readRawProxyLine(conn, config.ProxyDeadline)
-		if err == nil {
-			proxiedIP, err = ParseProxyLine(proxyLine)
+		realIP := AddrToIP(conn.RemoteAddr())
+		if IPInNets(realIP, config.ProxyAllowedFrom) {
+			// this will occur synchronously on the goroutine calling Accept(),
+			// but that's OK because the peer is trusted to send one immediately
+			// and we won't get slowloris'ed waiting for the client response
+			proxyLine, err := readRawProxyLine(conn, config.ProxyDeadline)
+			if err == nil {
+				proxiedIP, err = ParseProxyLine(proxyLine)
+			}
+			proxyError = err
+		} else {
+			proxyError = fmt.Errorf("untrusted IP %s reached RequireProxy listener %s", realIP.String(), rl.realListener.Addr())
 		}
-		proxyError = err
 	}
 
 	if config.TLSConfig != nil {
