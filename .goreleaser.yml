@@ -75,6 +75,7 @@ archives:
       - docs/API.md
       - docs/BUILD.md
       - docs/MANUAL.md
+      - docs/POLICY.md
       - docs/USERGUIDE.md
       - languages/*.yaml
       - languages/*.json

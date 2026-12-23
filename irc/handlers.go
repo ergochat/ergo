@@ -1224,41 +1224,40 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	}
 	server.snomasks.Send(sno.LocalXline, snoDescription)
 
-	var killClient bool
 	if andKill {
-		var sessionsToKill []*Session
-		var killedClientNicks []string
+		server.performDLineKill(hostNet, client.Nick(), operName, reason, rb.session)
+	}
+	return false // don't kill the originating session ever
+}
 
-		for _, mcl := range server.clients.AllClients() {
-			nickKilled := false
-			for _, session := range mcl.Sessions() {
-				if hostNet.Contains(session.IP()) {
-					sessionsToKill = append(sessionsToKill, session)
-					if !nickKilled {
-						killedClientNicks = append(killedClientNicks, mcl.Nick())
-						nickKilled = true
-					}
+func (server *Server) performDLineKill(hostNet net.IPNet, originatingNick, operName, reason string, exemptSession *Session) {
+	var sessionsToKill []*Session
+	var killedClientNicks []string
+
+	for _, mcl := range server.clients.AllClients() {
+		nickKilled := false
+		for _, session := range mcl.Sessions() {
+			if hostNet.Contains(session.IP()) {
+				sessionsToKill = append(sessionsToKill, session)
+				if !nickKilled {
+					killedClientNicks = append(killedClientNicks, mcl.Nick())
+					nickKilled = true
 				}
 			}
 		}
-
-		for _, session := range sessionsToKill {
-			mcl := session.client
-			mcl.Quit(fmt.Sprintf(mcl.t("You have been banned from this server (%s)"), reason), session, nil)
-			if session == rb.session {
-				killClient = true
-			} else {
-				// if mcl == client, we kill them below
-				mcl.destroy(session)
-			}
-		}
-
-		// send snomask
-		sort.Strings(killedClientNicks)
-		server.snomasks.Send(sno.LocalKills, fmt.Sprintf(ircfmt.Unescape("%s [%s] killed %d clients with a DLINE $c[grey][$r%s$c[grey]]"), client.nick, operName, len(killedClientNicks), strings.Join(killedClientNicks, ", ")))
 	}
 
-	return killClient
+	for _, session := range sessionsToKill {
+		mcl := session.client
+		if session != exemptSession {
+			mcl.Quit(fmt.Sprintf(mcl.t("You have been banned from this server (%s)"), reason), session, nil)
+			mcl.destroy(session)
+		}
+	}
+
+	// send snomask
+	sort.Strings(killedClientNicks)
+	server.snomasks.Send(sno.LocalKills, fmt.Sprintf(ircfmt.Unescape("%s [%s] killed %d clients with a DLINE $c[grey][$r%s$c[grey]]"), originatingNick, operName, len(killedClientNicks), strings.Join(killedClientNicks, ", ")))
 }
 
 // EXTJWT <target> [service_name]
@@ -2330,9 +2329,13 @@ func namesHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 // NICK <nickname>
 func nickHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	newNick := msg.Params[0]
+	config := server.Config()
 	if client.registered {
-		if client.account == "" && server.Config().Accounts.NickReservation.ForbidAnonNickChanges {
+		if client.account == "" && config.Accounts.NickReservation.ForbidAnonNickChanges {
 			rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), client.t("You may not change your nickname"))
+			return false
+		}
+		if !checkPolicyServerNickChange(config, newNick, rb) {
 			return false
 		}
 		performNickChange(server, client, client, nil, newNick, rb)
@@ -2342,6 +2345,9 @@ func nickHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 			// which is the same condition as NICK not having been sent yet ---
 			// so we need to send an error immediately
 			rb.Add(nil, server.name, ERR_NONICKNAMEGIVEN, "*", client.t("No nickname given"))
+			return false
+		}
+		if !checkPolicyServerNickChange(config, newNick, rb) {
 			return false
 		}
 		client.preregNick = newNick
@@ -2583,20 +2589,28 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 			rb.Add(nil, server.name, ERR_NEEDREGGEDNICK, client.Nick(), tnick, client.t("Direct messages from unregistered users are temporarily restricted"))
 			return
 		}
+
 		// restrict messages appropriately when +R is set
 		if details.account == "" && user.HasMode(modes.RegisteredOnly) && !server.accepts.MaySendTo(client, user) {
 			rb.Add(nil, server.name, ERR_NEEDREGGEDNICK, client.Nick(), tnick, client.t("You must be registered to send a direct message to this user"))
 			return
 		}
-		if client.HasMode(modes.RegisteredOnly) && tDetails.account == "" {
-			// #1688: auto-ACCEPT on DM
-			server.accepts.Accept(client, user)
-		}
-		if !client.server.Config().Server.Compatibility.allowTruncation {
-			if !validateSplitMessageLen(histType, client.NickMaskString(), tnick, message) {
+
+		config := client.server.Config()
+		if !config.Server.Compatibility.allowTruncation {
+			if !validateSplitMessageLen(histType, details.nickMask, tnick, message) {
 				rb.Add(nil, server.name, ERR_INPUTTOOLONG, client.Nick(), client.t("Line too long to be relayed without truncation"))
 				return
 			}
+		}
+
+		if !checkPolicyServerMessage(config, &details, tags, command, tDetails.nick, &message, ERR_CANNOTSENDTOCHAN, rb) {
+			return
+		}
+
+		if client.HasMode(modes.RegisteredOnly) && tDetails.account == "" {
+			// #1688: auto-ACCEPT on DM
+			server.accepts.Accept(client, user)
 		}
 		nickMaskString := details.nickMask
 		accountName := details.accountName
@@ -2634,7 +2648,6 @@ func dispatchMessageToTarget(client *Client, tags map[string]string, histType hi
 			}
 		}
 
-		config := server.Config()
 		if config.History.Enabled {
 			item := history.Item{
 				Type:    histType,
@@ -3142,8 +3155,11 @@ func pongHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 func quitHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	reason := "Quit"
 	if len(msg.Params) > 0 {
-		reason += ": " + msg.Params[0]
+		if checkPolicyServerQuitMessage(server.Config(), rb, msg.Params[0]) {
+			reason += ": " + msg.Params[0]
+		}
 	}
+
 	client.Quit(reason, rb.session, rb)
 	return true
 }
