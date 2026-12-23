@@ -516,8 +516,10 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 		case errNoSCRAMCredentials, errAccountUnverified, errAccountSuspended:
 			// we didn't check a password so don't log
 		default:
-			// assume we checked a password (there may be false positives)
-			logPasswordFailure(server, session, "SCRAM", session.sasl.scramConv.Username())
+			if username := session.sasl.scramConv.Username(); username != "" {
+				// assume we checked a password (there may be false positives)
+				logPasswordFailure(server, session, "SCRAM", username)
+			}
 		}
 	}
 	return false
