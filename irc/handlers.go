@@ -196,6 +196,29 @@ const (
 	saslMaxResponseLength = 8192 // implementation-defined sanity check, long enough for bearer tokens
 )
 
+type SASLMechanism func(*Server, *Client, *Session, []byte, *ResponseBuffer) bool
+
+func (server *Server) getSASLHandler(name string) SASLMechanism {
+	switch name {
+	case "PLAIN":
+		return authPlainHandler
+	case "EXTERNAL":
+		return authExternalHandler
+	case "OAUTHBEARER":
+		return authOauthBearerHandler
+	case "IRCV3BEARER":
+		return authIRCv3BearerHandler
+	case "SCRAM-SHA-256":
+		if server.Config().Accounts.enableSCRAM {
+			return authScramHandler
+		} else {
+			return nil
+		}
+	default:
+		return nil
+	}
+}
+
 // AUTHENTICATE [<mechanism>|<data>|*]
 func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	session := rb.session
@@ -222,7 +245,7 @@ func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb 
 	// start new sasl session: parameter is the authentication mechanism
 	if session.sasl.mechanism == "" {
 		mechanism := strings.ToUpper(msg.Params[0])
-		_, mechanismIsEnabled := EnabledSaslMechanisms[mechanism]
+		mechanismHandler := server.getSASLHandler(mechanism)
 
 		// The spec says: "The AUTHENTICATE command MUST be used before registration
 		// is complete and with the sasl capability enabled." Enforcing this universally
@@ -234,7 +257,7 @@ func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb 
 			return false
 		}
 
-		if mechanismIsEnabled {
+		if mechanismHandler != nil {
 			session.sasl.mechanism = mechanism
 			if !config.Server.Compatibility.SendUnprefixedSasl {
 				// normal behavior
@@ -256,8 +279,15 @@ func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb 
 	if err == nil {
 		if done {
 			// call actual handler
-			handler := EnabledSaslMechanisms[session.sasl.mechanism]
-			return handler(server, client, session, value, rb)
+			handler := server.getSASLHandler(session.sasl.mechanism)
+			if handler != nil {
+				return handler(server, client, session, value, rb)
+			} else {
+				// mechanism got disabled during the conversation
+				rb.Add(nil, server.name, ERR_SASLFAIL, details.nick, client.t("SASL authentication failed"))
+				session.sasl.Clear()
+				return false
+			}
 		} else {
 			return false // wait for continuation line
 		}
