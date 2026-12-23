@@ -526,8 +526,12 @@ accounts:
     # disable login via NICKSERV IDENTIFY, requiring SASL instead:
     disable-nickserv-identify: false
 
-    # advertise the SCRAM-SHA-256 authentication method. set to false in case of
-    # compatibility issues with certain clients:
+    # enable the deprecated SCRAM-SHA-256 authentication method. this is not
+    # recommended for new deployments because it reduces the security of
+    # password hashing. once disabled, enabling it can cause compatibility issues.
+    enable-scram: false
+
+    # whether to advertise the SCRAM-SHA-256 authentication method (if enabled)
     advertise-scram: true
 
     # require-sasl controls whether clients are required to have accounts

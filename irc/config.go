@@ -378,7 +378,9 @@ func (t *ThrottleConfig) UnmarshalYAML(unmarshal func(interface{}) error) (err e
 
 type AccountConfig struct {
 	Registration          AccountRegistrationConfig
-	AuthenticationEnabled bool `yaml:"authentication-enabled"`
+	AuthenticationEnabled bool  `yaml:"authentication-enabled"`
+	EnableSCRAM           *bool `yaml:"enable-scram"`
+	enableSCRAM           bool
 	AdvertiseSCRAM        bool `yaml:"advertise-scram"`
 	RequireSasl           struct {
 		Enabled      bool
@@ -1660,6 +1662,9 @@ func LoadConfig(filename string) (config *Config, err error) {
 	}
 
 	if config.Accounts.AuthenticationEnabled {
+		config.Accounts.enableSCRAM = utils.BoolDefaultTrue(config.Accounts.EnableSCRAM)
+		config.Accounts.AdvertiseSCRAM = config.Accounts.enableSCRAM && config.Accounts.AdvertiseSCRAM
+
 		saslCapValues := []string{"PLAIN", "EXTERNAL"}
 		if config.Accounts.AdvertiseSCRAM {
 			saslCapValues = append(saslCapValues, "SCRAM-SHA-256")
