@@ -162,3 +162,60 @@ func TestEnvironmentOverrideErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestAdditionalISupport(t *testing.T) {
+	config := Config{}
+	config.Server.AdditionalISupport = map[string]string{
+		"draft/EXAMPLE": "space value=with\\slash",
+	}
+
+	if err := config.generateISupport(); err != nil {
+		t.Fatal(err)
+	}
+
+	found := false
+	for _, line := range config.Server.isupport.CachedReply {
+		for _, token := range line {
+			if token == `draft/EXAMPLE=space\x20value\x3Dwith\x5Cslash` {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("escaped token not found in %v", config.Server.isupport.CachedReply)
+	}
+
+	// regenerating from the same raw config must not double-escape
+	old := config.Server.isupport
+	if err := config.generateISupport(); err != nil {
+		t.Fatal(err)
+	}
+	if diff := old.GetDifference(&config.Server.isupport); len(diff) != 0 {
+		t.Errorf("unexpected ISUPPORT diff after regeneration: %v", diff)
+	}
+
+	config.Server.AdditionalISupport["draft/EXAMPLE"] = "new value"
+	if err := config.generateISupport(); err != nil {
+		t.Fatal(err)
+	}
+	diff := old.GetDifference(&config.Server.isupport)
+	if len(diff) != 1 || len(diff[0]) != 1 || diff[0][0] != `draft/EXAMPLE=new\x20value` {
+		t.Errorf("unexpected ISUPPORT diff after value change: %v", diff)
+	}
+}
+
+func TestAdditionalISupportValidation(t *testing.T) {
+	cases := []map[string]string{
+		{"draft/EXAMPLE": "café"},
+		{"draft/EXAMPLE": "line\nbreak"},
+		{"draft/EXAMPLE=BAD": "value"},
+		{"draft/EXAMPLE SPACE": "value"},
+	}
+	for _, additional := range cases {
+		config := Config{}
+		config.Server.AdditionalISupport = additional
+		if err := config.generateISupport(); err == nil {
+			t.Errorf("expected an error for %v", additional)
+		}
+	}
+}

@@ -47,10 +47,61 @@ func (il *List) AddNoValue(name string) {
 	il.Tokens[name] = ""
 }
 
+// AddEscaped adds an RPL_ISUPPORT token to our internal list, escaping any
+// characters in its value that cannot appear literally in a 005 reply.
+func (il *List) AddEscaped(name string, value string) error {
+	if !isValidTokenName(name) {
+		return fmt.Errorf("bad isupport token name: `%s`", name)
+	}
+	escapedValue, err := escapeValue(value)
+	if err != nil {
+		return fmt.Errorf("bad isupport value: %w", err)
+	}
+	il.Tokens[name] = escapedValue
+	return nil
+}
+
 // Contains returns whether the list already contains a token
 func (il *List) Contains(name string) bool {
 	_, ok := il.Tokens[name]
 	return ok
+}
+
+func isValidTokenName(name string) bool {
+	if len(name) == 0 || name[0] == ':' || name[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c <= ' ' || c >= 0x7F || c == '=' {
+			return false
+		}
+	}
+	return true
+}
+
+// escapeValue escapes a value according to the Modern IRC client protocol:
+// spaces, backslashes, and equals signs become \x20, \x5C, and \x3D. The
+// remaining characters must be printable ASCII.
+func escapeValue(value string) (string, error) {
+	var buf strings.Builder
+	buf.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		switch c := value[i]; c {
+		case ' ':
+			buf.WriteString(`\x20`)
+		case '\\':
+			buf.WriteString(`\x5C`)
+		case '=':
+			buf.WriteString(`\x3D`)
+		default:
+			if c < '!' || c > '~' {
+				return "", fmt.Errorf("contains a non-ASCII or control character")
+			}
+			buf.WriteByte(c)
+		}
+	}
+	return buf.String(), nil
 }
 
 // getTokenString gets the appropriate string for a token+value.
@@ -126,8 +177,10 @@ func validateToken(token string) error {
 		return fmt.Errorf("bad isupport token (cannot be sent as IRC parameter): `%s`", token)
 	}
 
-	if strings.ContainsAny(token, "\n\r\x00") {
-		return fmt.Errorf("bad isupport token (contains forbidden octets)")
+	for i := 0; i < len(token); i++ {
+		if token[i] < '!' || token[i] > '~' {
+			return fmt.Errorf("bad isupport token (contains non-ASCII or control character): `%s`", token)
+		}
 	}
 
 	// technically a token can be maxPayloadLength if it occurs alone,

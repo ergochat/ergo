@@ -377,6 +377,7 @@ server:
 
     # publish additional key-value pairs in ISUPPORT (the 005 numeric).
     # keys that collide with a key published by Ergo will be silently ignored.
+    # values must be printable ASCII; spaces, backslashes and equals signs are escaped automatically.
     additional-isupport:
         #"draft/FILEHOST": "https://example.com/filehost"
         #"draft/bazbat": "" # empty string means no value
