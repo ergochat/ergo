@@ -2910,9 +2910,11 @@ func applyOper(client *Client, oper *Oper, rb *ResponseBuffer) {
 		client.server.logger.Info("opers", details.nick, "opered up as", oper.Name)
 		client.server.snomasks.Send(sno.LocalOpers, fmt.Sprintf(ircfmt.Unescape("Client opered up $c[grey][$r%s$c[grey], $r%s$c[grey]]"), newDetails.nickMask, oper.Name))
 
-		rb.Broadcast(nil, client.server.name, RPL_YOUREOPER, details.nick, client.t("You are now an IRC operator"))
-		args := append([]string{details.nick}, applied.Strings()...)
-		rb.Broadcast(nil, client.server.name, "MODE", args...)
+		if rb != nil {
+			rb.Broadcast(nil, client.server.name, RPL_YOUREOPER, details.nick, client.t("You are now an IRC operator"))
+			args := append([]string{details.nick}, applied.Strings()...)
+			rb.Broadcast(nil, client.server.name, "MODE", args...)
+		}
 	} else {
 		client.server.snomasks.Send(sno.LocalOpers, fmt.Sprintf(ircfmt.Unescape("Client deopered $c[grey][$r%s$c[grey]]"), newDetails.nickMask))
 	}
