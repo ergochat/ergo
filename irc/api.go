@@ -13,6 +13,7 @@ import (
 	"github.com/ergochat/ergo/irc/modes"
 	"github.com/ergochat/ergo/irc/sno"
 	"github.com/ergochat/ergo/irc/utils"
+	"github.com/ergochat/irc-go/ircutils"
 )
 
 func newAPIHandler(server *Server) http.Handler {
@@ -774,8 +775,9 @@ func (a *ergoAPI) handleNsSuspendAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	reason := ircutils.SanitizeText(request.Reason, 200)
 	var response apiGenericResponse
-	err := a.server.accounts.Suspend(request.AccountName, time.Duration(request.Duration)*time.Second, "*api", request.Reason)
+	err := a.server.accounts.Suspend(request.AccountName, time.Duration(request.Duration)*time.Second, "*api", reason)
 	switch err {
 	case nil:
 		response.Success = true
