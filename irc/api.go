@@ -8,10 +8,12 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ergochat/ergo/irc/modes"
 	"github.com/ergochat/ergo/irc/sno"
 	"github.com/ergochat/ergo/irc/utils"
+	"github.com/ergochat/irc-go/ircutils"
 )
 
 func newAPIHandler(server *Server) http.Handler {
@@ -30,18 +32,24 @@ func newAPIHandler(server *Server) http.Handler {
 	api.mux.HandleFunc("POST /v1/check_auth", api.handleCheckAuth)
 	api.mux.HandleFunc("POST /v1/whois", api.handleWhois)
 
+	// pushing updates from external sources of truth into Ergo:
+	api.mux.HandleFunc("POST /v1/deoper", api.handleDeoper)
+
 	// legacy names for /v1/ns endpoints:
-	api.mux.HandleFunc("POST /v1/saregister", api.handleSaregister)
-	api.mux.HandleFunc("POST /v1/account_details", api.handleAccountDetails)
-	api.mux.HandleFunc("POST /v1/account_list", api.handleAccountList)
+	api.mux.HandleFunc("POST /v1/saregister", api.handleNsSaregister)
+	api.mux.HandleFunc("POST /v1/account_details", api.handleNsInfo)
+	api.mux.HandleFunc("POST /v1/account_list", api.handleNsList)
 
 	// /v1/ns: nickserv functionality
-	api.mux.HandleFunc("POST /v1/ns/info", api.handleAccountDetails)
-	api.mux.HandleFunc("POST /v1/ns/list", api.handleAccountList)
+	api.mux.HandleFunc("POST /v1/ns/info", api.handleNsInfo)
+	api.mux.HandleFunc("POST /v1/ns/list", api.handleNsList)
 	api.mux.HandleFunc("POST /v1/ns/passwd", api.handleNsPasswd)
-	api.mux.HandleFunc("POST /v1/ns/saregister", api.handleSaregister)
+	api.mux.HandleFunc("POST /v1/ns/saregister", api.handleNsSaregister)
 	api.mux.HandleFunc("POST /v1/ns/saget", api.handleNsSaget)
 	api.mux.HandleFunc("POST /v1/ns/saset", api.handleNsSaset)
+	api.mux.HandleFunc("POST /v1/ns/suspend/add", api.handleNsSuspendAdd)
+	api.mux.HandleFunc("POST /v1/ns/suspend/del", api.handleNsSuspendDel)
+	api.mux.HandleFunc("POST /v1/ns/suspend/list", api.handleNsSuspendList)
 
 	return api
 }
@@ -199,7 +207,7 @@ type apiSaregisterRequest struct {
 	Passphrase  string `json:"passphrase"`
 }
 
-func (a *ergoAPI) handleSaregister(w http.ResponseWriter, r *http.Request) {
+func (a *ergoAPI) handleNsSaregister(w http.ResponseWriter, r *http.Request) {
 	var request apiSaregisterRequest
 	if err := a.decodeJSONRequest(&request, w, r); err != nil {
 		return
@@ -462,7 +470,7 @@ type apiAccountDetailsRequest struct {
 	AccountName string `json:"accountName"`
 }
 
-func (a *ergoAPI) handleAccountDetails(w http.ResponseWriter, r *http.Request) {
+func (a *ergoAPI) handleNsInfo(w http.ResponseWriter, r *http.Request) {
 	var request apiAccountDetailsRequest
 	if err := a.decodeJSONRequest(&request, w, r); err != nil {
 		return
@@ -512,7 +520,7 @@ type apiAccountListResponse struct {
 	TotalCount int                         `json:"totalCount"`
 }
 
-func (a *ergoAPI) handleAccountList(w http.ResponseWriter, r *http.Request) {
+func (a *ergoAPI) handleNsList(w http.ResponseWriter, r *http.Request) {
 	var response apiAccountListResponse
 
 	// Get all account names
@@ -720,5 +728,125 @@ func (a *ergoAPI) handleList(w http.ResponseWriter, r *http.Request) {
 	for _, channel := range channels {
 		response.Channels = append(response.Channels, channel.apiData())
 	}
+	a.writeJSONResponse(response, w, r)
+}
+
+type apiDeoperRequest struct {
+	Nickname string `json:"nickname"`
+}
+
+func (a *ergoAPI) handleDeoper(w http.ResponseWriter, r *http.Request) {
+	var request apiDeoperRequest
+	if err := a.decodeJSONRequest(&request, w, r); err != nil {
+		return
+	}
+
+	var response apiGenericResponse
+	defer func() {
+		a.writeJSONResponse(response, w, r)
+	}()
+
+	client := a.server.clients.Get(request.Nickname)
+	if client == nil {
+		response.ErrorCode = "NICKNAME_DOES_NOT_EXIST"
+		return
+	}
+
+	err := performDeoper(a.server, client, nil)
+	switch err {
+	case nil:
+		response.Success = true
+	case errInsufficientPrivs:
+		response.ErrorCode = "NICKNAME_IS_NOT_OPER"
+	default:
+		response.Error = err.Error()
+	}
+}
+
+type apiSuspendRecord struct {
+	AccountName string `json:"accountName"`
+	Duration    uint   `json:"duration,omitempty"`
+	Reason      string `json:"reason"`
+}
+
+func (a *ergoAPI) handleNsSuspendAdd(w http.ResponseWriter, r *http.Request) {
+	var request apiSuspendRecord
+	if err := a.decodeJSONRequest(&request, w, r); err != nil {
+		return
+	}
+
+	reason := ircutils.SanitizeText(request.Reason, 200)
+	// avoid integer overflow when converting seconds to nanoseconds
+	durationSeconds := min(request.Duration, 86400*365*100)
+	var response apiGenericResponse
+	err := a.server.accounts.Suspend(request.AccountName, time.Duration(durationSeconds)*time.Second, "*api", reason)
+	switch err {
+	case nil:
+		response.Success = true
+	case errAccountDoesNotExist:
+		response.ErrorCode = "ACCOUNT_DOES_NOT_EXIST"
+	default:
+		response.Error = err.Error()
+	}
+
+	a.writeJSONResponse(response, w, r)
+}
+
+func (a *ergoAPI) handleNsSuspendDel(w http.ResponseWriter, r *http.Request) {
+	var request apiSuspendRecord
+	if err := a.decodeJSONRequest(&request, w, r); err != nil {
+		return
+	}
+
+	var response apiGenericResponse
+	err := a.server.accounts.Unsuspend(request.AccountName)
+	switch err {
+	case nil:
+		response.Success = true
+	case errAccountDoesNotExist:
+		response.ErrorCode = "ACCOUNT_DOES_NOT_EXIST"
+	case errNoop:
+		response.ErrorCode = "ACCOUNT_WAS_NOT_SUSPENDED"
+	default:
+		response.Error = err.Error()
+	}
+
+	a.writeJSONResponse(response, w, r)
+}
+
+type apiAccountSuspension struct {
+	AccountName string `json:"accountName"`
+	TimeCreated string `json:"timeCreated"`
+	Duration    uint   `json:"duration,omitempty"`
+	OperName    string `json:"operName"`
+	Reason      string `json:"reason"`
+}
+
+type apiSuspendListResponse struct {
+	apiGenericResponse
+	Suspensions []apiAccountSuspension `json:"suspensions"`
+}
+
+func (a *ergoAPI) handleNsSuspendList(w http.ResponseWriter, r *http.Request) {
+	var response apiSuspendListResponse
+	suspended := a.server.accounts.ListSuspended()
+
+	response.Success = true
+	response.Suspensions = make([]apiAccountSuspension, len(suspended))
+	for i, record := range suspended {
+		// omit duration iff this is indefinite
+		var duration uint
+		if record.Duration > 0 {
+			duration = max(1, uint(record.Duration.Seconds()))
+		}
+		response.Suspensions[i] = apiAccountSuspension{
+			AccountName: record.AccountName,
+			TimeCreated: record.TimeCreated.UTC().Format(utils.IRCv3TimestampFormat),
+			Duration:    duration,
+			OperName:    record.OperName,
+			Reason:      record.Reason,
+		}
+	}
+
 	a.writeJSONResponse(response, w, r)
 }
