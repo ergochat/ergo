@@ -788,10 +788,6 @@ func (a *ergoAPI) handleNsSuspendAdd(w http.ResponseWriter, r *http.Request) {
 	a.writeJSONResponse(response, w, r)
 }
 
-type apiSuspendDelRequest struct {
-	AccountName string `json:"accountName"`
-}
-
 func (a *ergoAPI) handleNsSuspendDel(w http.ResponseWriter, r *http.Request) {
 	var request apiSuspendRecord
 	if err := a.decodeJSONRequest(&request, w, r); err != nil {
@@ -837,7 +833,7 @@ func (a *ergoAPI) handleNsSuspendList(w http.ResponseWriter, r *http.Request) {
 		// omit duration iff this is indefinite
 		var duration uint
 		if record.Duration > 0 {
-			duration = min(1, uint(record.Duration.Seconds()))
+			duration = max(1, uint(record.Duration.Seconds()))
 		}
 		response.Suspensions[i] = apiAccountSuspension{
 			AccountName: record.AccountName,
