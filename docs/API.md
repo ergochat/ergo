@@ -236,8 +236,9 @@ The response is a JSON object with fields:
 * `suspensions`: JSON array of suspension records. Each suspension record is a JSON object with fields:
   * `accountName`: string, account name to target
   * `duration`: int, optional, duration in seconds (0 means indefinite)
+  * `timeCreated`: string, time the suspension was created (in ISO8601 format)
+  * `operName`: string, operator who created the suspension
   * `reason`: string, optional, reason to record for the suspension
-* `errorCode`: string, optional, machine-readable description of the error. Possible values include: `ACCOUNT_DOES_NOT_EXIST`, `ACCOUNT_WAS_NOT_SUSPENDED`.
 * `error`: string, optional, human-readable description of the error
 
 `/v1/rehash`
