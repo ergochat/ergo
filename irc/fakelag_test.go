@@ -4,8 +4,17 @@
 package irc
 
 import (
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/ergochat/irc-go/ircmsg"
+
+	"github.com/ergochat/ergo/irc/languages"
+	"github.com/ergochat/ergo/irc/logger"
+	"github.com/ergochat/ergo/irc/utils"
 )
 
 type mockTime struct {
@@ -152,4 +161,85 @@ func TestSuspend(t *testing.T) {
 	assertEqual(fl2.config.Enabled, false)
 	fl2.Unsuspend()
 	assertEqual(fl2.config.Enabled, false)
+}
+
+// returns two sessions of the same client; the client can oper up without a password
+func newSessionsForFakelagTesting(t *testing.T) (session, otherSession *Session) {
+	lm, err := languages.NewManager(false, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg, err := logger.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{name: "ergo.test", logger: lg}
+	server.config.Store(&Config{
+		languageManager: lm,
+		// the burst limit is high enough that we never actually sleep
+		Fakelag: FakelagConfig{Enabled: true, Window: time.Second, BurstLimit: 1 << 20, Cooldown: time.Second},
+		operators: map[string]*Oper{
+			"admin": {
+				Name:   "admin",
+				Class:  &OperClass{Capabilities: utils.SetLiteral("nofakelag")},
+				Certfp: "f00f",
+			},
+		},
+	})
+	server.clients.Initialize()
+
+	client := &Client{server: server, nick: "alice", nickCasefolded: "alice"}
+	server.clients.byNick["alice"] = client
+	for range 2 {
+		// a closed socket silently drops everything that's written to it
+		socket := &Socket{closed: true, finalized: true}
+		session := &Session{client: client, certfp: "f00f", socket: socket}
+		session.resetFakelag()
+		client.sessions = append(client.sessions, session)
+	}
+	return client.sessions[0], client.sessions[1]
+}
+
+// #2519: a change in operator status affects the fakelag of all the client's sessions,
+// including the ones that are processing commands on their own goroutines at the time
+func TestFakelagOperChange(t *testing.T) {
+	oper := func(session *Session) {
+		msg := ircmsg.MakeMessage(nil, "", "OPER", "admin")
+		operHandler(session.client.server, session.client, msg, NewResponseBuffer(session))
+	}
+	apiDeoper := func(session *Session) {
+		api := &ergoAPI{server: session.client.server}
+		request := httptest.NewRequest("POST", "/v1/deoper", strings.NewReader(`{"nickname": "alice"}`))
+		api.handleDeoper(httptest.NewRecorder(), request)
+	}
+
+	testChange := func(session, otherSession *Session, change func(*Session), enabled bool) {
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for range 100 {
+				otherSession.touchFakelag("PING")
+			}
+		})
+		change(session)
+		wg.Wait()
+
+		// the change must be in effect as of the next command
+		for _, s := range []*Session{session, otherSession} {
+			s.fakelag.lastTouch = time.Time{}
+			s.touchFakelag("PING")
+			// lastTouch is only updated if fakelag is enabled
+			assertEqual(!s.fakelag.lastTouch.IsZero(), enabled)
+		}
+	}
+
+	t.Run("OPER", func(t *testing.T) {
+		session, otherSession := newSessionsForFakelagTesting(t)
+		testChange(session, otherSession, oper, false)
+	})
+
+	t.Run("deoper API", func(t *testing.T) {
+		session, otherSession := newSessionsForFakelagTesting(t)
+		oper(session)
+		testChange(session, otherSession, apiDeoper, true)
+	})
 }

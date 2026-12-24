@@ -192,6 +192,7 @@ type Session struct {
 	hideSTS           bool
 
 	fakelag              Fakelag
+	fakelagNeedsReset    atomic.Bool // set by any goroutine, handled in touchFakelag
 	deferredFakelagCount int
 
 	lastOperAttempt time.Time
@@ -648,10 +649,20 @@ func (client *Client) isAuthorized(server *Server, config *Config, session *Sess
 	return authSuccess
 }
 
+// this must only be called from the session's own goroutine;
+// other goroutines can set fakelagNeedsReset instead
 func (session *Session) resetFakelag() {
 	var flc FakelagConfig = session.client.server.Config().Fakelag
 	flc.Enabled = flc.Enabled && !session.client.HasRoleCapabs("nofakelag")
 	session.fakelag.Initialize(flc)
+}
+
+// apply fakelag to a command, after handling any pending reset
+func (session *Session) touchFakelag(command string) {
+	if session.fakelagNeedsReset.Swap(false) {
+		session.resetFakelag()
+	}
+	session.fakelag.Touch(command)
 }
 
 // IP returns the IP address of this client.
@@ -753,7 +764,7 @@ func (client *Client) run(session *Session) {
 			if err == nil {
 				command = msg.Command
 			}
-			session.fakelag.Touch(command)
+			session.touchFakelag(command)
 		} else {
 			if session.registrationMessages == 0 && httpVerbs.Has(msg.Command) {
 				client.Send(nil, client.server.name, ERR_UNKNOWNERROR, msg.Command, "This is not an HTTP server")
@@ -799,7 +810,7 @@ func (client *Client) run(session *Session) {
 		// apply deferred fakelag immediately, so as to coincide with any delay imposed
 		// on the client side (avoiding double penalization)
 		for range session.deferredFakelagCount {
-			session.fakelag.Touch("")
+			session.touchFakelag("")
 		}
 		session.deferredFakelagCount = 0
 	}
