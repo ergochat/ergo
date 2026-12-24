@@ -1140,7 +1140,7 @@ func (client *Client) Friends(capabs ...caps.Capability) (result utils.HashSet[*
 // Friends refers to clients that share a channel or extended-monitor this client.
 func (client *Client) FriendsMonitors(capabs ...caps.Capability) (result utils.HashSet[*Session]) {
 	result = client.Friends(capabs...)
-	client.server.monitorManager.AddMonitors(result, client.nickCasefolded, capabs...)
+	client.server.monitorManager.AddMonitors(result, client.NickCasefolded(), capabs...)
 	return
 }
 
