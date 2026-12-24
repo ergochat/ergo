@@ -75,10 +75,6 @@ func (cmd *Command) Run(server *Server, client *Client, session *Session, msg ir
 		exiting = server.tryRegister(client, session)
 	}
 
-	if client.registered {
-		client.Touch(session) // even if `exiting`, we bump the lastSeen timestamp
-	}
-
 	return exiting
 }
 

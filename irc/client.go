@@ -191,6 +191,7 @@ type Session struct {
 	isTor             bool
 	hideSTS           bool
 
+	shouldResetFakelag   bool
 	fakelag              Fakelag
 	deferredFakelagCount int
 
@@ -419,7 +420,7 @@ func (server *Server) RunClient(conn IRCConn, cookies []RequestCookie) {
 	session.sasl.Initialize()
 	client.sessions = []*Session{session}
 
-	session.resetFakelag()
+	session.performFakelagReset()
 
 	if wConn.Secure {
 		client.SetMode(modes.TLS, true)
@@ -648,7 +649,9 @@ func (client *Client) isAuthorized(server *Server, config *Config, session *Sess
 	return authSuccess
 }
 
-func (session *Session) resetFakelag() {
+// initialize or reset the session's fakelag. this is unsynchronized,
+// like all direct operations on fakelag
+func (session *Session) performFakelagReset() {
 	var flc FakelagConfig = session.client.server.Config().Fakelag
 	flc.Enabled = flc.Enabled && !session.client.HasRoleCapabs("nofakelag")
 	session.fakelag.Initialize(flc)
@@ -789,12 +792,19 @@ func (client *Client) run(session *Session) {
 		var cmd Command
 		msg.Command, cmd = client.server.resolveCommand(msg.Command, invalidUtf8)
 		isExiting := cmd.Run(client.server, client, session, msg)
+		resetFakelag := false
+		if client.registered {
+			resetFakelag = client.Touch(session) // even if `isExiting`, we bump the lastSeen timestamp
+		}
 		if isExiting {
 			break
 		} else if session.client != client {
 			// bouncer reattach
 			go session.client.run(session)
 			break
+		}
+		if resetFakelag {
+			session.performFakelagReset()
 		}
 		// apply deferred fakelag immediately, so as to coincide with any delay imposed
 		// on the client side (avoiding double penalization)
@@ -870,7 +880,7 @@ func (client *Client) applyPreregMetadata(session *Session) {
 
 // Touch indicates that we received a line from the client (so the connection is healthy
 // at this time, modulo network latency and fakelag).
-func (client *Client) Touch(session *Session) {
+func (client *Client) Touch(session *Session) (resetFakelag bool) {
 	now := time.Now().UTC()
 	client.stateMutex.Lock()
 	defer client.stateMutex.Unlock()
@@ -880,7 +890,10 @@ func (client *Client) Touch(session *Session) {
 			client.setLastSeen(now, session.deviceID)
 			client.dirtyTimestamps = true
 		}
+		resetFakelag = session.shouldResetFakelag
+		session.shouldResetFakelag = false
 	}
+	return resetFakelag
 }
 
 func (client *Client) setLastSeen(now time.Time, deviceID string) {

@@ -2921,7 +2921,7 @@ func applyOper(client *Client, oper *Oper, rb *ResponseBuffer) {
 
 	for _, session := range client.Sessions() {
 		// client may now be unthrottled by the fakelag system
-		session.resetFakelag()
+		client.ResetFakelag(session)
 	}
 }
 

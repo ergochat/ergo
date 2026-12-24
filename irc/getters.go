@@ -150,6 +150,12 @@ func (client *Client) removeSession(session *Session) (success bool, length int)
 	return
 }
 
+func (client *Client) ResetFakelag(session *Session) {
+	client.stateMutex.Lock()
+	defer client.stateMutex.Unlock()
+	session.shouldResetFakelag = true
+}
+
 // #1650: show an arbitrarily chosen session IP and hostname in RPL_WHOISACTUALLY
 func (client *Client) getWhoisActually() (ip net.IP, hostname string) {
 	client.stateMutex.RLock()
