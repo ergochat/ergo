@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/pbkdf2"
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -17,7 +18,6 @@ import (
 
 	"github.com/GehirnInc/crypt/md5_crypt"
 	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/crypto/pbkdf2"
 )
 
 var (
@@ -146,7 +146,10 @@ func checkAthemePBKDF2V2(hash, passphrase []byte) (err error) {
 		if len(parts) != 7 {
 			return ErrHashInvalid
 		}
-		stretch := pbkdf2.Key(passphrase, salt, iter, algo.OutputSize, algo.Hash)
+		stretch, err := pbkdf2.Key(algo.Hash, string(passphrase), salt, iter, algo.OutputSize)
+		if err != nil {
+			return err
+		}
 		mac := hmac.New(algo.Hash, stretch)
 		mac.Write(hmacServerKeyText)
 		key = mac.Sum(nil)
@@ -154,7 +157,10 @@ func checkAthemePBKDF2V2(hash, passphrase []byte) (err error) {
 		if len(parts) != 6 {
 			return ErrHashInvalid
 		}
-		key = pbkdf2.Key(passphrase, salt, iter, len(expected), algo.Hash)
+		key, err = pbkdf2.Key(algo.Hash, string(passphrase), salt, iter, len(expected))
+		if err != nil {
+			return err
+		}
 	}
 
 	if subtle.ConstantTimeCompare(key, expected) == 1 {
@@ -179,7 +185,10 @@ func checkAthemePBKDF2(hash, passphrase []byte) (err error) {
 		return ErrHashCheckFailed
 	}
 
-	key := pbkdf2.Key(passphrase, salt, 128000, 64, sha512.New)
+	key, err := pbkdf2.Key(sha512.New, string(passphrase), salt, 128000, 64)
+	if err != nil {
+		return err
+	}
 	if subtle.ConstantTimeCompare(key, digest) == 1 {
 		return nil
 	} else {

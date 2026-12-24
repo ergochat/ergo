@@ -58,6 +58,11 @@ func (cc *ClientConversation) Step(challenge string) (response string, err error
 	default:
 		response, err = "", errors.New("Conversation already completed")
 	}
+	// An error ends the conversation.  In particular, validateServer must
+	// never run unless finalMsg has set the expected server signature.
+	if err != nil {
+		cc.state = clientDone
+	}
 	return
 }
 
@@ -110,7 +115,10 @@ func (cc *ClientConversation) finalMsg(s1 string) (string, error) {
 	authMsg := cc.c1b + "," + s1 + "," + c2wop
 
 	// Get derived keys from client cache
-	dk := cc.client.getDerivedKeys(KeyFactors{Salt: string(msg.salt), Iters: msg.iters})
+	dk, err := cc.client.getDerivedKeys(KeyFactors{Salt: string(msg.salt), Iters: msg.iters})
+	if err != nil {
+		return "", err
+	}
 
 	// Create proof as clientkey XOR clientsignature
 	clientSignature := computeHMAC(cc.hashGen, dk.StoredKey, []byte(authMsg))
@@ -145,5 +153,5 @@ func (cc *ClientConversation) gs2Header() string {
 	if cc.client.authzID == "" {
 		return "n,,"
 	}
-	return fmt.Sprintf("n,%s,", encodeName(cc.client.authzID))
+	return fmt.Sprintf("n,a=%s,", encodeName(cc.client.authzID))
 }

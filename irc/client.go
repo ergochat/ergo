@@ -1592,7 +1592,9 @@ func (session *Session) SendRawMessage(message ircmsg.Message, blocking bool) er
 	line, err := message.LineBytesStrict(false, MaxLineLen)
 	if !(err == nil || err == ircmsg.ErrorBodyTooLong) {
 		errorParams := []string{"Error assembling message for sending", err.Error(), message.Command}
-		errorParams = append(errorParams, message.Params...)
+		for _, param := range message.Params {
+			errorParams = append(errorParams, strconv.Quote(param))
+		}
 		session.client.server.logger.Error("internal", errorParams...)
 
 		message = ircmsg.MakeMessage(nil, session.client.server.name, ERR_UNKNOWNERROR, "*", "Error assembling message for sending")
