@@ -731,7 +731,7 @@ func (client *Client) run(session *Session) {
 		}
 
 		if client.server.logger.IsLoggingRawIO() {
-			client.server.logger.Debug("userinput", session.connID, client.nick, "<-", line)
+			client.server.logger.Debug("userinput", session.connID, client.Nick(), "<-", line)
 		}
 
 		// special-cased handling of PROXY protocol, see `handleProxyCommand` for details:
