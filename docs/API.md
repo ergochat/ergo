@@ -66,6 +66,19 @@ The response is a JSON object with fields:
 
 * `defcon`: integer, current (or new) value of the DEFCON setting
 
+`/v1/deoper`
+------------
+
+This endpoint removes operator status from a user, analogous to the `DEOPER` command or `MODE nickname -o`. The request is a JSON object with fields:
+
+* `nickname`: nickname to target
+
+The response is a JSON object with fields:
+
+* `success`: whether the request succeeded
+* `errorCode`: string, optional, machine-readable description of the error. Possible values include: `NICKNAME_DOES_NOT_EXIST`, `NICKNAME_IS_NOT_OPER`.
+* `error`: string, optional, human-readable description of the error
+
 `/v1/list`
 ----------
 
@@ -184,6 +197,49 @@ The response is a JSON object with fields:
 
 Note: this endpoint was previously named `/v1/saregister`. The old name is still accepted for backwards compatibility.
 
+`/v1/ns/suspend/add`
+------------
+
+This endpoint suspends an account (the account holder cannot log in anymore, and all existing sessions are disconnected). The request is a JSON object with fields:
+
+* `accountName`: string, account name to target
+* `duration`: int, optional, duration in seconds (0 means indefinite)
+* `reason`: string, optional, reason to record for the suspension
+
+The response is a JSON object with fields:
+
+* `success`: whether the request succeeded
+* `errorCode`: string, optional, machine-readable description of the error. Possible values include: `ACCOUNT_DOES_NOT_EXIST`.
+* `error`: string, optional, human-readable description of the error
+
+`/v1/ns/suspend/del`
+--------------------
+
+This endpoint removes an account suspension created with `NS SUSPEND ADD` or the `/v1/ns/suspend/add` endpoint. The request is a JSON object with fields:
+
+* `accountName`: string, account name to target
+
+The response is a JSON object with fields:
+
+* `success`: whether the request succeeded
+* `errorCode`: string, optional, machine-readable description of the error. Possible values include: `ACCOUNT_DOES_NOT_EXIST`, `ACCOUNT_WAS_NOT_SUSPENDED`.
+* `error`: string, optional, human-readable description of the error
+
+`/v1/ns/suspend/list`
+--------------------
+
+This endpoint lists the currently active account suspensions. The request body is ignored and can be empty.
+
+The response is a JSON object with fields:
+
+* `success`: whether the request succeeded
+* `suspensions`: JSON array of suspension records. Each suspension record is a JSON object with fields:
+  * `accountName`: string, account name to target
+  * `duration`: int, optional, duration in seconds (0 means indefinite)
+  * `reason`: string, optional, reason to record for the suspension
+* `errorCode`: string, optional, machine-readable description of the error. Possible values include: `ACCOUNT_DOES_NOT_EXIST`, `ACCOUNT_WAS_NOT_SUSPENDED`.
+* `error`: string, optional, human-readable description of the error
+
 `/v1/rehash`
 ------------
 
@@ -244,5 +300,6 @@ The following legacy endpoints and identifiers are provided for compatibility, b
 
 1. The endpoint `/v1/saregister` is deprecated in favor of `/v1/ns/saregister` (as of v2.18.0)
 1. The endpoint `/v1/account_details` is deprecated in favor of `/v1/ns/info` (as of v2.18.0)
+1. The endpoint `/v1/account_list` is deprecated in favor of `/v1/ns/list` (as of v2.18.0)
 1. In the `/v1/status` response, the `go_version` field is deprecated in favor of `goVersion`, and the `start_time` field is deprecated in favor of `startTime` (as of v2.20.0)
 1. In the `/v1/whois` response, the `join_time` field is deprecated in favor of `joinTime`, and the `session_count` field is deprecated in favor of `sessionCount` (as of v2.20.0)

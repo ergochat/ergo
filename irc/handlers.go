@@ -2192,6 +2192,11 @@ func umodeHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	if len(applied) > 0 {
 		args := append([]string{targetNick}, applied.Strings()...)
 		rb.Add(nil, cDetails.nickMask, "MODE", args...)
+		for _, session := range target.Sessions() {
+			if session != rb.session {
+				session.Send(nil, cDetails.nickMask, "MODE", args...)
+			}
+		}
 	} else if hasPrivs {
 		rb.Add(nil, server.name, RPL_UMODEIS, targetNick, target.ModeString())
 		if target.HasMode(modes.Operator) {
@@ -2920,13 +2925,39 @@ func applyOper(client *Client, oper *Oper, rb *ResponseBuffer) {
 
 // DEOPER
 func deoperHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
+	performDeoper(server, client, rb)
+	return false
+}
+
+func performDeoper(server *Server, client *Client, rb *ResponseBuffer) error {
+	cDetails := client.Details()
 	if client.Oper() == nil {
-		rb.Notice(client.t("Insufficient oper privs"))
-		return false
+		if rb != nil {
+			rb.Add(nil, server.name, ERR_NOPRIVILEGES, client.Nick(), client.t("You're not an operator"))
+		}
+		return errInsufficientPrivs
 	}
-	// pretend they sent /MODE $nick -o
-	fakeModeMsg := ircmsg.MakeMessage(nil, "", "MODE", client.Nick(), "-o")
-	return umodeHandler(server, client, fakeModeMsg, rb)
+	changes := []modes.ModeChange{
+		{
+			Mode: modes.Operator,
+			Op:   modes.Remove,
+		},
+	}
+	applied := ApplyUserModeChanges(client, changes, false, nil)
+	if len(applied) > 0 {
+		args := append([]string{cDetails.nick}, applied.Strings()...)
+		if rb != nil {
+			rb.Add(nil, cDetails.nickMask, "MODE", args...)
+		}
+		for _, session := range client.Sessions() {
+			if rb == nil || session != rb.session {
+				session.Send(nil, cDetails.nickMask, "MODE", args...)
+			}
+		}
+		return nil
+	} else {
+		return errInsufficientPrivs // one request racing against another, maybe
+	}
 }
 
 // PART <channel>{,<channel>} [<reason>]
