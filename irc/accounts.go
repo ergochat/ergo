@@ -2414,13 +2414,14 @@ func (ac *AccountCredentials) SetPassphrase(passphrase string, config *Config) (
 		rand.Read(salt)
 		// xdg-go/scram says: "Clients have a default minimum PBKDF2 iteration count of 4096."
 		minIters := 4096
-		scramCreds := scramClient.GetStoredCredentials(scram.KeyFactors{Salt: string(salt), Iters: minIters})
-		ac.SCRAMCreds = SCRAMCreds{
-			Salt:      salt,
-			Iters:     minIters,
-			StoredKey: scramCreds.StoredKey,
-			ServerKey: scramCreds.ServerKey,
-		}
+		if scramCreds, err := scramClient.GetStoredCredentials(scram.KeyFactors{Salt: string(salt), Iters: minIters}); err == nil {
+			ac.SCRAMCreds = SCRAMCreds{
+				Salt:      salt,
+				Iters:     minIters,
+				StoredKey: scramCreds.StoredKey,
+				ServerKey: scramCreds.ServerKey,
+			}
+		} // else: unreachable FIPS compliance thing, ignore
 	} else {
 		ac.SCRAMCreds = SCRAMCreds{}
 	}

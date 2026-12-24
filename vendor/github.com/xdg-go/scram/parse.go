@@ -49,7 +49,7 @@ func parseField(s, k string) (string, error) {
 }
 
 func parseGS2Flag(s string) (string, error) {
-	if s[0] == 'p' {
+	if strings.HasPrefix(s, "p") {
 		return "", fmt.Errorf("channel binding requested but not supported")
 	}
 
@@ -110,7 +110,7 @@ func parseClientFirst(c1 string) (msg c1Msg, err error) {
 	}
 
 	// Recombine and save the gs2 header
-	msg.gs2Header = gs2flag + "," + msg.authzID + ","
+	msg.gs2Header = gs2flag + "," + fields[1] + ","
 
 	// Check for unsupported extensions field "m".
 	if strings.HasPrefix(fields[2], "m=") {

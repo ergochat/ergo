@@ -135,6 +135,9 @@ func (sc *ServerConversation) finalMsg(c2 string) (string, error) {
 
 	// Retrieve ClientKey from proof and verify it
 	clientSignature := computeHMAC(sc.hashGen, sc.credential.StoredKey, []byte(authMsg))
+	if len(msg.proof) != len(clientSignature) {
+		return "e=invalid-proof", errors.New("challenge proof invalid")
+	}
 	clientKey := xorBytes([]byte(msg.proof), clientSignature)
 	storedKey := computeHash(sc.hashGen, clientKey)
 

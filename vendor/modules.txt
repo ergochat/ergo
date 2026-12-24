@@ -119,11 +119,8 @@ github.com/tidwall/rtred/base
 # github.com/tidwall/tinyqueue v0.1.1
 ## explicit; go 1.15
 github.com/tidwall/tinyqueue
-# github.com/xdg-go/pbkdf2 v1.0.0
-## explicit; go 1.9
-github.com/xdg-go/pbkdf2
-# github.com/xdg-go/scram v1.0.2 => github.com/ergochat/scram v1.0.2-ergo1
-## explicit; go 1.11
+# github.com/xdg-go/scram v1.0.2 => github.com/ergochat/scram v1.0.2-ergo2
+## explicit; go 1.24
 github.com/xdg-go/scram
 # golang.org/x/crypto v0.54.0
 ## explicit; go 1.25.0
@@ -201,4 +198,4 @@ modernc.org/sqlite
 modernc.org/sqlite/lib
 modernc.org/sqlite/vtab
 # github.com/gorilla/websocket => github.com/ergochat/websocket v1.4.2-oragono1
-# github.com/xdg-go/scram => github.com/ergochat/scram v1.0.2-ergo1
+# github.com/xdg-go/scram => github.com/ergochat/scram v1.0.2-ergo2
