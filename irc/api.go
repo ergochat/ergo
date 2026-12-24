@@ -776,8 +776,10 @@ func (a *ergoAPI) handleNsSuspendAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reason := ircutils.SanitizeText(request.Reason, 200)
+	// avoid integer overflow when converting seconds to nanoseconds
+	durationSeconds := min(request.Duration, 86400*365*100)
 	var response apiGenericResponse
-	err := a.server.accounts.Suspend(request.AccountName, time.Duration(request.Duration)*time.Second, "*api", reason)
+	err := a.server.accounts.Suspend(request.AccountName, time.Duration(durationSeconds)*time.Second, "*api", reason)
 	switch err {
 	case nil:
 		response.Success = true
