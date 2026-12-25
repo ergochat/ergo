@@ -14,6 +14,6 @@ Policy governing the use of generative AI
 
 Our policy on generative AI is still evolving in dialogue with our community. We welcome thoughtful comments on [issue #2375](https://github.com/ergochat/ergo/issues/2375), the current venue for this discussion. For now:
 
-1. Ergo is primarily developed by human contributors, with AI used primarily for review.
-1. Pull requests to Ergo require both human review and AI review.
+1. Ergo is primarily developed by human contributors, with generative AI used primarily for review.
+1. All changes to Ergo require human review by a maintainer before they can be accepted. In most cases, they will also be subject to review by generative AI tools.
 1. If you are submitting an issue report or pull request, we ask that you disclose any use of generative AI tools to create them, including the model name and version number.
