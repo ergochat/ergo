@@ -1968,6 +1968,7 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 	defer am.serialCacheUpdateMutex.Unlock()
 
 	var accountName string
+	accountExists := false
 	keepProtections := false
 	am.server.store.Update(func(tx *buntdb.Tx) error {
 		// get the unfolded account name; for an active account, this is
@@ -1976,6 +1977,8 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 		if accountName == "" {
 			accountName, _ = tx.Get(unregisteredKey)
 		}
+		_, existsErr := tx.Get(accountKey)
+		accountExists = existsErr == nil || accountName != ""
 		if erase {
 			tx.Delete(unregisteredKey)
 		} else {
@@ -2008,6 +2011,11 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 
 		return nil
 	})
+
+	if erase && !accountExists {
+		// don't touch the nick indexes, this may be a grouped nick of another account
+		return errAccountDoesNotExist
+	}
 
 	if err == nil {
 		var creds AccountCredentials
