@@ -420,8 +420,6 @@ func (server *Server) RunClient(conn IRCConn, cookies []RequestCookie) {
 	session.sasl.Initialize()
 	client.sessions = []*Session{session}
 
-	session.performFakelagReset()
-
 	if wConn.Secure {
 		client.SetMode(modes.TLS, true)
 	}
@@ -651,7 +649,7 @@ func (client *Client) isAuthorized(server *Server, config *Config, session *Sess
 
 // initialize or reset the session's fakelag. this is unsynchronized,
 // like all direct operations on fakelag
-func (session *Session) performFakelagReset() {
+func (session *Session) initializeFakelag() {
 	var flc FakelagConfig = session.client.server.Config().Fakelag
 	flc.Enabled = flc.Enabled && !session.client.HasRoleCapabs("nofakelag")
 	session.fakelag.Initialize(flc)
@@ -804,7 +802,7 @@ func (client *Client) run(session *Session) {
 			break
 		}
 		if resetFakelag {
-			session.performFakelagReset()
+			session.initializeFakelag()
 		}
 		// apply deferred fakelag immediately, so as to coincide with any delay imposed
 		// on the client side (avoiding double penalization)
@@ -844,6 +842,9 @@ func (client *Client) performReattach(session *Session) {
 		syncAllMetadata(client.server, rb)
 		rb.Send(true)
 	}
+
+	// session now belongs to a registered client and is potentially affected by fakelag
+	session.initializeFakelag()
 }
 
 func (client *Client) applyPreregMetadata(session *Session) {
