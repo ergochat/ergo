@@ -278,7 +278,13 @@ func csAmodeHandler(service *ircService, server *Server, client *Client, command
 		})
 		service.Notice(rb, fmt.Sprintf(client.t("Channel %[1]s has %[2]d persistent modes set"), channelName, len(affectedModes)))
 		for _, modeChange := range affectedModes {
-			service.Notice(rb, fmt.Sprintf(client.t("Account %[1]s receives mode +%[2]s"), modeChange.Arg, string(modeChange.Mode)))
+			// #1887: persistent modes are not removed when the account is unregistered,
+			// so flag them in the listing
+			if _, err := server.accounts.LoadAccount(modeChange.Arg); err == errAccountDoesNotExist {
+				service.Notice(rb, fmt.Sprintf(client.t("Account %[1]s receives mode +%[2]s (account is not registered)"), modeChange.Arg, string(modeChange.Mode)))
+			} else {
+				service.Notice(rb, fmt.Sprintf(client.t("Account %[1]s receives mode +%[2]s"), modeChange.Arg, string(modeChange.Mode)))
+			}
 		}
 	case modes.Add, modes.Remove:
 		if len(affectedModes) > 0 {
