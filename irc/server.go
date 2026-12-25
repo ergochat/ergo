@@ -519,6 +519,9 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		server.handleAutojoins(session, config.Channels.AutoJoin)
 	}
 
+	// new registered clients are subject to fakelag (do this after auto-oper):
+	session.initializeFakelag()
+
 	return false
 }
 

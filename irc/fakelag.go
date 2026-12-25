@@ -22,7 +22,7 @@ const (
 	FakelagThrottled
 )
 
-// this is intentionally not threadsafe, because it should only be touched
+// this is intentionally unsynchronized, because it should only be touched
 // from the loop that accepts the client's input and runs commands
 type Fakelag struct {
 	config    FakelagConfig
