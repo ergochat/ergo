@@ -568,6 +568,15 @@ accounts:
         # nickname after the initial connection is complete
         forbid-anonymous-nick-changes: false
 
+        # list of regular expressions for nicknames that clients may not use;
+        # a nickname is rejected if any of the expressions matches the requested
+        # name or its casefolded form. the check runs on the requested nickname
+        # before force-guest-format is applied, so it also covers account
+        # registrations under force-guest-format. note that yaml treats
+        # backslashes in double-quoted scalars as escapes, so use single quotes
+        # for expressions containing backslashes, e.g. '^Guest-[0-9]+$'
+        disallow-regexes: []
+
     # multiclient controls whether Ergo allows multiple connections to
     # attach to the same client/nickname identity; this is part of the
     # functionality traditionally provided by a bouncer like ZNC
