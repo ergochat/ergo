@@ -334,6 +334,7 @@ func (channel *Channel) SetUnregistered(expectedFounder string) {
 	var zeroTime time.Time
 	channel.registeredTime = zeroTime
 	channel.accountToUMode = make(map[string]modes.Mode)
+	channel.transferPendingTo = ""
 	// reset the UUID so that any re-registration will persist under
 	// a separate key:
 	channel.uuid = uuid
