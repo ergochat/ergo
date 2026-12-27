@@ -589,10 +589,11 @@ func batchHandlerMultiline(server *Server, client *Client, msg ircmsg.Message, r
 	fail := false
 	sendErrors := rb.session.multilineBatch.command != "NOTICE"
 	if tag[0] == '+' {
-		if len(msg.Params) < 3 || msg.Params[1] != caps.MultilineBatchType {
+		config := server.Config()
+		if len(msg.Params) < 3 || msg.Params[1] != caps.MultilineBatchType || config.Limits.Multiline.MaxBytes <= 0 {
 			fail = true
 		} else {
-			err := rb.session.StartMultilineBatch(tag[1:], msg.Params[2], rb.Label, msg.ClientOnlyTags())
+			err := rb.session.StartMultilineBatch(config, tag[1:], msg.Params[2], rb.Label, msg.ClientOnlyTags())
 			fail = (err != nil)
 			if !fail {
 				// suppress ACK for the initial BATCH message (we'll apply the stored label later)
@@ -2370,7 +2371,7 @@ func absorbBatchedMessage(server *Server, client *Client, msg ircmsg.Message, ba
 		}
 	}()
 
-	if batchTag != rb.session.multilineBatch.label {
+	if batchTag == "" || rb.session.multilineBatch.label == "" || batchTag != rb.session.multilineBatch.label {
 		failParams = []string{"MULTILINE_INVALID", client.t("Incorrect batch tag sent")}
 		return
 	} else if len(msg.Params) < 2 {
@@ -2413,7 +2414,11 @@ func messageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 		return false
 	}
 
-	if isBatched, batchTag := msg.GetTag("batch"); isBatched {
+	// forward to the multiline handler, catching the following two error cases:
+	// * a multiline batch is open but they sent a message with no batch tag
+	// * they sent a message with a batch tag even though no multiline batch is open
+	isBatched, batchTag := msg.GetTag("batch")
+	if isBatched || rb.session.multilineBatch.label != "" {
 		absorbBatchedMessage(server, client, msg, batchTag, histType, rb)
 		return false
 	}
