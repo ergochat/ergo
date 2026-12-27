@@ -189,6 +189,12 @@ QUIT) are stored in your channel's history. Your options are:
 1. 'all'         [store all events, the default]
 2. 'no-joins'    [don't store JOIN/PART/QUIT]
 3. 'none'        [don't store any events, including TOPIC/KICK]`,
+				`$bNONMEMBER-QUERIES$b
+'nonmember-queries' controls whether users who have not joined the
+channel can retrieve its history. Your options are:
+1. 'enabled'     [allow nonmembers to retrieve history, if the server permits]
+2. 'disabled'    [only members can retrieve history]
+3. 'default'     [use the server default]`,
 			},
 			enabled:   chanregEnabled,
 			minParams: 3,
@@ -825,6 +831,13 @@ func displayChannelSetting(service *ircService, settingName string, settings Cha
 		service.Notice(rb, fmt.Sprintf(client.t("Given current server settings, the channel history query cutoff setting is: %s"), historyCutoffToString(effectiveValue)))
 	case "store-events":
 		service.Notice(rb, fmt.Sprintf(client.t("The stored channel setting for store-events is: %s"), storeEventsToString(settings.StoreEvents)))
+	case "nonmember-queries":
+		service.Notice(rb, fmt.Sprintf(client.t("The stored channel setting for nonmember-queries is: %s"), userPersistentStatusToString(settings.NonmemberQueries)))
+		if persistenceEnabled(config.History.Restrictions.NonmemberQueries, settings.NonmemberQueries) {
+			service.Notice(rb, client.t("Given current server settings, nonmembers can retrieve this channel's history"))
+		} else {
+			service.Notice(rb, client.t("Given current server settings, nonmembers cannot retrieve this channel's history"))
+		}
 	default:
 		service.Notice(rb, client.t("Invalid params"))
 	}
@@ -878,6 +891,13 @@ func csSetHandler(service *ircService, server *Server, client *Client, command s
 	case "store-events":
 		settings.StoreEvents, err = storeEventsFromString(value)
 		if err != nil {
+			err = errInvalidParams
+			break
+		}
+		channel.SetSettings(settings)
+	case "nonmember-queries":
+		settings.NonmemberQueries, err = persistentStatusFromString(value)
+		if err != nil || settings.NonmemberQueries == PersistentOptIn || settings.NonmemberQueries == PersistentOptOut {
 			err = errInvalidParams
 			break
 		}
