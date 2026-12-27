@@ -226,17 +226,11 @@ func easySelectHistory(server *Server, client *Client, params []string) (items [
 
 	var duration time.Duration
 	maxChathistoryLimit := server.Config().History.ChathistoryMax
-	limit := 100
-	if maxChathistoryLimit < limit {
-		limit = maxChathistoryLimit
-	}
+	limit := min(100, maxChathistoryLimit)
 	if len(params) > 1 {
 		providedLimit, err := strconv.Atoi(params[1])
-		if err == nil && providedLimit != 0 {
-			limit = providedLimit
-			if maxChathistoryLimit < limit {
-				limit = maxChathistoryLimit
-			}
+		if err == nil && providedLimit > 0 {
+			limit = min(providedLimit, maxChathistoryLimit)
 		} else if err != nil {
 			duration, err = time.ParseDuration(params[1])
 			if err == nil {
