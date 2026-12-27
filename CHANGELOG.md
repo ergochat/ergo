@@ -1,6 +1,21 @@
 # Changelog
 All notable changes to Ergo will be documented in this file.
 
+## [2.19.2] - 2026-12-27
+
+Ergo v2.19.2 is a release addressing newly discovered security vulnerabilities, affecting a wide range of Ergo releases, some of which have no effective mitigations. We urge affected deployments to upgrade as soon as possible.
+
+This release includes no changes to the config file format or database file format.
+
+### Security
+* Fixed a denial-of-service attack targeting the multiline message implementation that could allow an attacker to bypass fakelag (incoming message throttling) ([GHSA-jv5f-9pg4-2wrv](https://github.com/ergochat/ergo/security/advisories/GHSA-jv5f-9pg4-2wrv))
+* Fixed a denial-of-service attack targeting the metadata implementation that could cause the server to crash ([GHSA-mwxq-2j23-9h35](https://github.com/ergochat/ergo/security/advisories/GHSA-mwxq-2j23-9h35))
+* Fixed a denial-of-service attack targeting the SQLite history backend ([GHSA-j4wf-v9vg-932p](https://github.com/ergochat/ergo/security/advisories/GHSA-j4wf-v9vg-932p))
+* Fixed a potential denial-of-service attack from soft-banned IPs ([GHSA-x98v-99j6-r6pm](https://github.com/ergochat/ergo/security/advisories/GHSA-x98v-99j6-r6pm))
+
+### Internal
+* Release builds use Go 1.27.5; Docker builds use Go 1.26.12
+
 ## [2.19.1] - 2026-08-04
 
 Ergo 2.19.1 is a release addressing recently reported security vulnerabilities, some of which are serious. We urge all affected deployments to upgrade as soon as possible.

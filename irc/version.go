@@ -7,7 +7,7 @@ import "fmt"
 
 const (
 	// SemVer is the semantic version of Ergo.
-	SemVer = "2.19.1"
+	SemVer = "2.19.2"
 )
 
 var (
