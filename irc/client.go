@@ -251,13 +251,17 @@ type TokenValidateBatch struct {
 }
 
 // Starts a multiline batch, failing if there's one already open
-func (s *Session) StartMultilineBatch(label, target, responseLabel string, tags map[string]string) (err error) {
+func (s *Session) StartMultilineBatch(config *Config, label, target, responseLabel string, tags map[string]string) (err error) {
 	if s.multilineBatch.label != "" {
 		return errInvalidMultilineBatch
 	}
 
 	s.multilineBatch.label, s.multilineBatch.target, s.multilineBatch.responseLabel, s.multilineBatch.tags = label, target, responseLabel, tags
-	s.fakelag.Suspend()
+	maxSuspendedMessages := config.Limits.Multiline.MaxBytes // fallback for worst case
+	if config.Limits.Multiline.MaxLines > 0 {
+		maxSuspendedMessages = config.Limits.Multiline.MaxLines + 1 // full batch including BATCH -tag
+	}
+	s.fakelag.Suspend(maxSuspendedMessages)
 	return
 }
 

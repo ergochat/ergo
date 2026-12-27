@@ -215,12 +215,14 @@ func (server *Server) checkBans(config *Config, ipaddr net.IP, checkScripts bool
 	// check DLINEs
 	isBanned, info := server.dlines.CheckIP(flat)
 	if isBanned {
-		if info.RequireSASL {
-			server.logger.Info("connect-ip", "Requiring SASL from client due to d-line", ipaddr.String())
-			return false, true, info.BanMessage("You must authenticate with SASL to connect from this IP (%s)")
-		} else {
+		if !info.RequireSASL {
 			server.logger.Info("connect-ip", "Client rejected by d-line", ipaddr.String())
 			return true, false, info.BanMessage("You are banned from this server (%s)")
+		} else {
+			server.logger.Info("connect-ip", "Requiring SASL from client due to d-line", ipaddr.String())
+			requireSASL, message = true, info.BanMessage("You must authenticate with SASL to connect from this IP (%s)")
+			// proceed to check limiter/throttler:
+			// if they fail, the failure supersedes this decision, if they pass, it stands
 		}
 	}
 
@@ -237,11 +239,11 @@ func (server *Server) checkBans(config *Config, ipaddr net.IP, checkScripts bool
 		server.logger.Warning("internal", "unexpected ban result", err.Error())
 	}
 
-	if checkScripts && config.Server.IPCheckScript.Enabled && !config.Server.IPCheckScript.ExemptSASL {
+	if !requireSASL && checkScripts && config.Server.IPCheckScript.Enabled && !config.Server.IPCheckScript.ExemptSASL {
 		output, err := CheckIPBan(server.semaphores.IPCheckScript, config.Server.IPCheckScript, ipaddr)
 		if err != nil {
 			server.logger.Error("internal", "couldn't check IP ban script", ipaddr.String(), err.Error())
-			return false, false, ""
+			return false, requireSASL, message
 		}
 		// TODO: currently no way to cache IPAccepted
 		if (output.Result == IPBanned || output.Result == IPRequireSASL) && output.CacheSeconds != 0 {
@@ -267,7 +269,7 @@ func (server *Server) checkBans(config *Config, ipaddr net.IP, checkScripts bool
 		}
 	}
 
-	return false, false, ""
+	return false, requireSASL, message
 }
 
 func (server *Server) checkTorLimits() (banned bool, message string) {

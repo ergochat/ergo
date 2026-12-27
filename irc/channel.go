@@ -167,7 +167,7 @@ func (channel *Channel) ExportRegistration() (info RegisteredChannel) {
 	info.AccountToUMode = maps.Clone(channel.accountToUMode)
 
 	info.Settings = channel.settings
-	info.Metadata = channel.metadata
+	info.Metadata = maps.Clone(channel.metadata)
 
 	return
 }
