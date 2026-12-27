@@ -14,7 +14,7 @@ This release includes no changes to the config file format or database file form
 * Fixed a potential denial-of-service attack from soft-banned IPs ([GHSA-x98v-99j6-r6pm](https://github.com/ergochat/ergo/security/advisories/GHSA-x98v-99j6-r6pm))
 
 ### Internal
-* Release builds use Go 1.27.5; Docker builds use Go 1.26.12
+* Release builds use Go 1.27.5; Docker builds use Go 1.26.4
 
 ## [2.19.1] - 2026-08-04
 
