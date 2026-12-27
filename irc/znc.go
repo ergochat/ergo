@@ -157,18 +157,7 @@ func zncPlaybackPlayHandler(client *Client, command string, params []string, rb 
 	if params[1] == "*" {
 		playPrivmsgs = true // XXX nil `targets` means "every channel"
 	} else {
-		targets = make(utils.HashSet[string])
-		for _, targetName := range strings.Split(targetString, ",") {
-			if strings.HasPrefix(targetName, "#") {
-				if cfTarget, err := CasefoldChannel(targetName); err == nil {
-					targets.Add(cfTarget)
-				}
-			} else {
-				if cfNick, err := CasefoldName(targetName); err == nil {
-					nickTargets = append(nickTargets, cfNick)
-				}
-			}
-		}
+		targets, nickTargets = zncParsePlaybackTargets(targetString)
 	}
 
 	if playPrivmsgs {
@@ -193,6 +182,27 @@ func zncPlaybackPlayHandler(client *Client, command string, params []string, rb 
 		zncPlayPrivmsgsFrom(client, rb, cfNick, start, end)
 		rb.Flush(true)
 	}
+}
+
+// zncParsePlaybackTargets splits a comma-separated list of playback targets into
+// casefolded channel names and casefolded nicknames, discarding invalid names.
+// Each nickname costs a history query, so they are deduplicated and capped.
+func zncParsePlaybackTargets(targetString string) (channels utils.HashSet[string], nicks []string) {
+	channels = make(utils.HashSet[string])
+	seenNicks := make(utils.HashSet[string])
+	for _, targetName := range strings.Split(targetString, ",") {
+		if strings.HasPrefix(targetName, "#") {
+			if cfTarget, err := CasefoldChannel(targetName); err == nil {
+				channels.Add(cfTarget)
+			}
+		} else if len(nicks) < maxDMTargetsForAutoplay {
+			if cfNick, err := CasefoldName(targetName); err == nil && !seenNicks.Has(cfNick) {
+				seenNicks.Add(cfNick)
+				nicks = append(nicks, cfNick)
+			}
+		}
+	}
+	return
 }
 
 func zncPlayPrivmsgsFrom(client *Client, rb *ResponseBuffer, target string, start, end time.Time) {
