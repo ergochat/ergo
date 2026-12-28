@@ -72,7 +72,7 @@ func sendRoleplayMessage(server *Server, client *Client, source string, targetSt
 	if cerr == nil {
 		channel := server.channels.Get(target)
 		if channel == nil {
-			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, targetString, client.t("No such channel"))
+			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), targetString, client.t("No such channel"))
 			return
 		}
 
@@ -115,12 +115,12 @@ func sendRoleplayMessage(server *Server, client *Client, source string, targetSt
 		target, err := CasefoldName(targetString)
 		user := server.clients.Get(target)
 		if err != nil || user == nil {
-			rb.Add(nil, server.name, ERR_NOSUCHNICK, client.nick, target, client.t("No such nick"))
+			rb.Add(nil, server.name, ERR_NOSUCHNICK, client.Nick(), target, client.t("No such nick"))
 			return
 		}
 
 		if !user.HasMode(modes.UserRoleplaying) {
-			rb.Add(nil, client.server.name, ERR_CANNOTSENDRP, user.nick, client.t("User doesn't have roleplaying mode enabled"))
+			rb.Add(nil, client.server.name, ERR_CANNOTSENDRP, user.Nick(), client.t("User doesn't have roleplaying mode enabled"))
 			return
 		}
 

@@ -30,7 +30,7 @@ func NameToCapability(name string) (result Capability, err error) {
 }
 
 // Version is used to select which max version of CAP the client supports.
-type Version uint
+type Version uint32
 
 const (
 	// Cap301 refers to the base CAP spec.

@@ -45,7 +45,7 @@ func performNickChange(server *Server, client *Client, target *Client, session *
 		if !isSanick {
 			// see #1594 for context: ERR_NICKNAMEINUSE can confuse clients if the nickname is not
 			// literally in use:
-			if !client.registered {
+			if !client.Registered() {
 				rb.Add(nil, server.name, ERR_NICKNAMEINUSE, details.nick, utils.SafeErrorParam(nickname), client.t("Nickname is reserved by a different account"))
 			}
 			rb.Add(nil, server.name, "FAIL", "NICK", "NICKNAME_RESERVED", utils.SafeErrorParam(nickname), client.t("Nickname is reserved by a different account"))

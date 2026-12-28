@@ -90,6 +90,9 @@ func (set *UserMaskSet) Remove(mask string) (maskRemoved string, err error) {
 }
 
 func (set *UserMaskSet) SetMasks(masks map[string]MaskInfo) {
+	set.serialCacheUpdateMutex.Lock()
+	defer set.serialCacheUpdateMutex.Unlock()
+
 	set.Lock()
 	set.masks = masks
 	set.Unlock()

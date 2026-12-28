@@ -200,7 +200,7 @@ func (channel *Channel) ApplyChannelModeChanges(client *Client, isSamode bool, c
 		if !hasPrivs(change) {
 			if !alreadySentPrivError {
 				alreadySentPrivError = true
-				rb.Add(nil, client.server.name, ERR_CHANOPRIVSNEEDED, details.nick, channel.name, client.t("You're not a channel operator"))
+				rb.Add(nil, client.server.name, ERR_CHANOPRIVSNEEDED, details.nick, chname, client.t("You're not a channel operator"))
 			}
 			continue
 		}
@@ -213,9 +213,10 @@ func (channel *Channel) ApplyChannelModeChanges(client *Client, isSamode bool, c
 			}
 
 			mask := change.Arg
+			maskSet := channel.maskSetForMode(change.Mode)
 			switch change.Op {
 			case modes.Add:
-				if !isSamode && channel.lists[change.Mode].Length() >= client.server.Config().Limits.ChanListModes {
+				if !isSamode && maskSet.Length() >= client.server.Config().Limits.ChanListModes {
 					if !listFullWarned[change.Mode] {
 						rb.Add(nil, client.server.name, ERR_BANLISTFULL, details.nick, chname, change.Mode.String(), client.t("Channel list is full"))
 						listFullWarned[change.Mode] = true
@@ -223,7 +224,7 @@ func (channel *Channel) ApplyChannelModeChanges(client *Client, isSamode bool, c
 					continue
 				}
 
-				maskAdded, err := channel.lists[change.Mode].Add(mask, details.nickMask, details.accountName)
+				maskAdded, err := maskSet.Add(mask, details.nickMask, details.accountName)
 				if maskAdded != "" {
 					appliedChange := change
 					appliedChange.Arg = maskAdded
@@ -235,7 +236,7 @@ func (channel *Channel) ApplyChannelModeChanges(client *Client, isSamode bool, c
 				}
 
 			case modes.Remove:
-				maskRemoved, err := channel.lists[change.Mode].Remove(mask)
+				maskRemoved, err := maskSet.Remove(mask)
 				if maskRemoved != "" {
 					appliedChange := change
 					appliedChange.Arg = maskRemoved

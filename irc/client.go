@@ -111,7 +111,6 @@ type Client struct {
 	requireSASLMessage      string
 	requireSASL             bool
 	registered              bool
-	registerCmdSent         bool // already sent the draft/register command, can't send it again
 	dirtyTimestamps         bool // lastSeen or readMarkers is dirty
 	registrationTimer       *time.Timer
 	server                  *Server
@@ -206,6 +205,8 @@ type Session struct {
 
 	isupportSentPrereg bool
 
+	registerCmdSent bool // already sent the draft/register command, can't send it again
+
 	hasIssuedJoin bool
 
 	quitMessage string
@@ -215,7 +216,7 @@ type Session struct {
 
 	capabilities caps.Set
 	capState     caps.State
-	capVersion   caps.Version
+	capVersion   atomic.Uint32
 
 	registrationMessages int
 
@@ -404,7 +405,6 @@ func (server *Server) RunClient(conn IRCConn, cookies []RequestCookie) {
 	session := &Session{
 		client:     client,
 		socket:     socket,
-		capVersion: caps.Cap301,
 		capState:   caps.NoneState,
 		ctime:      now,
 		lastActive: now,
@@ -415,6 +415,7 @@ func (server *Server) RunClient(conn IRCConn, cookies []RequestCookie) {
 		connID:     connID,
 		cookies:    cookies,
 	}
+	session.SetCapVersion(caps.Cap301)
 	cookies = nil
 	session.sasl.Initialize()
 	client.sessions = []*Session{session}
@@ -442,7 +443,12 @@ func (server *Server) RunClient(conn IRCConn, cookies []RequestCookie) {
 		}
 	}
 
+	// without synchronization, in theory, assigning to (*Client).registrationTimer
+	// races against the timer firing, which will call destroy() and read the field
+	client.stateMutex.Lock()
 	client.registrationTimer = time.AfterFunc(RegisterTimeout, client.handleRegisterTimeout)
+	client.stateMutex.Unlock()
+
 	server.stats.Add()
 	client.run(session)
 }
@@ -2008,7 +2014,7 @@ func (client *Client) performWrite(additionalDirtyBits uint) {
 		client.server.accounts.saveModes(account, uModes)
 	}
 	if (dirtyBits & IncludeRealname) != 0 {
-		client.server.accounts.saveRealname(account, client.realname)
+		client.server.accounts.saveRealname(account, client.Realname())
 	}
 	if (dirtyBits & IncludePushSubscriptions) != 0 {
 		client.server.accounts.savePushSubscriptions(account, client.getPushSubscriptions(true))
