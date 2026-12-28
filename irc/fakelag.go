@@ -25,12 +25,11 @@ const (
 // this is intentionally unsynchronized, because it should only be touched
 // from the loop that accepts the client's input and runs commands
 type Fakelag struct {
-	config               FakelagConfig
-	suspended            bool
-	maxSuspendedMessages int
-	nowFunc              func() time.Time
-	sleepFunc            func(time.Duration)
+	config    FakelagConfig
+	nowFunc   func() time.Time
+	sleepFunc func(time.Duration)
 
+	skip       bool
 	state      FakelagState
 	burstCount uint // number of messages sent in the current burst
 	lastTouch  time.Time
@@ -47,33 +46,16 @@ func (fl *Fakelag) Initialize(config FakelagConfig) {
 	fl.state = FakelagBursting
 }
 
-// Turn off fakelag if it's enabled
-func (fl *Fakelag) Suspend(maxMessages int) {
-	if fl.config.Enabled {
-		fl.suspended = true
-		fl.config.Enabled = false
-		fl.maxSuspendedMessages = maxMessages
-	}
-}
-
-// Idempotently turn fakelag back on if it was previously Suspend'ed
-func (fl *Fakelag) Unsuspend() {
-	if fl.suspended {
-		fl.config.Enabled = true
-		fl.suspended = false
-		fl.maxSuspendedMessages = 0
-	}
+// skip the next Touch
+func (fl *Fakelag) Skip() {
+	fl.skip = true
 }
 
 // register a new command, sleep if necessary to delay it
 func (fl *Fakelag) Touch(command string) {
-	if fl.suspended {
-		fl.maxSuspendedMessages--
-		if fl.maxSuspendedMessages >= 0 {
-			return
-		} else {
-			fl.Unsuspend()
-		}
+	if fl.skip {
+		fl.skip = false
+		return
 	}
 	if !fl.config.Enabled {
 		return

@@ -257,11 +257,7 @@ func (s *Session) StartMultilineBatch(config *Config, label, target, responseLab
 	}
 
 	s.multilineBatch.label, s.multilineBatch.target, s.multilineBatch.responseLabel, s.multilineBatch.tags = label, target, responseLabel, tags
-	maxSuspendedMessages := config.Limits.Multiline.MaxBytes // fallback for worst case
-	if config.Limits.Multiline.MaxLines > 0 {
-		maxSuspendedMessages = config.Limits.Multiline.MaxLines + 1 // full batch including BATCH -tag
-	}
-	s.fakelag.Suspend(maxSuspendedMessages)
+	s.fakelag.Skip()
 	return
 }
 
@@ -270,7 +266,6 @@ func (s *Session) StartMultilineBatch(config *Config, label, target, responseLab
 func (s *Session) EndMultilineBatch(label string) (batch MultilineBatch, err error) {
 	batch = s.multilineBatch
 	s.multilineBatch = MultilineBatch{}
-	s.fakelag.Unsuspend()
 
 	// heuristics to estimate how much data they used while fakelag was suspended
 	fakelagBill := (batch.lenBytes / MaxLineLen) + 1

@@ -2472,6 +2472,9 @@ func absorbBatchedMessage(server *Server, client *Client, msg ircmsg.Message, ba
 				rb.Add(nil, server.name, "FAIL", params...)
 			}
 			rb.session.EndMultilineBatch("")
+		} else {
+			// successful absorption within configured limits, next message is unthrottled:
+			rb.session.fakelag.Skip()
 		}
 	}()
 
