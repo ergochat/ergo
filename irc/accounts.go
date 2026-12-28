@@ -2033,9 +2033,15 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 	clients = am.accountToClients[casefoldedAccount]
 	delete(am.accountToClients, casefoldedAccount)
 	// protect the account name itself where applicable, but not any grouped nicks
+	// (if the name is a nick grouped to another account, it belongs to that account
+	// and must stay protected, e.g. when NS ERASE is given a grouped nick)
 	if !(keepProtections && config.Accounts.NickReservation.Method == NickEnforcementStrict) {
-		delete(am.nickToAccount, casefoldedAccount)
-		delete(am.skeletonToAccount, skeleton)
+		if owner := am.nickToAccount[casefoldedAccount]; owner == "" || owner == casefoldedAccount {
+			delete(am.nickToAccount, casefoldedAccount)
+		}
+		if owner := am.skeletonToAccount[skeleton]; owner == "" || owner == casefoldedAccount {
+			delete(am.skeletonToAccount, skeleton)
+		}
 	}
 	for _, nick := range additionalNicks {
 		if cfnick, err := CasefoldName(nick); err == nil {
