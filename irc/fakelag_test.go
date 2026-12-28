@@ -120,36 +120,13 @@ func TestFakelag(t *testing.T) {
 	if slept {
 		t.Fatalf("should not have slept")
 	}
-}
 
-func TestSuspend(t *testing.T) {
-	window, _ := time.ParseDuration("1s")
-	fl, _ := newFakelagForTesting(window, 3, 2, window)
-	assertEqual(fl.config.Enabled, true)
-
-	// suspend idempotently disables
-	fl.Suspend(10)
-	assertEqual(fl.config.Enabled, false)
-	fl.Suspend(10)
-	assertEqual(fl.config.Enabled, false)
-	// unsuspend idempotently enables
-	fl.Unsuspend()
-	assertEqual(fl.config.Enabled, true)
-	fl.Unsuspend()
-	assertEqual(fl.config.Enabled, true)
-	fl.Suspend(10)
-	assertEqual(fl.config.Enabled, false)
-
-	fl2, _ := newFakelagForTesting(window, 3, 2, window)
-	fl2.config.Enabled = false
-
-	// if we were never enabled, suspend and unsuspend are both no-ops
-	fl2.Suspend(10)
-	assertEqual(fl2.config.Enabled, false)
-	fl2.Suspend(10)
-	assertEqual(fl2.config.Enabled, false)
-	fl2.Unsuspend()
-	assertEqual(fl2.config.Enabled, false)
-	fl2.Unsuspend()
-	assertEqual(fl2.config.Enabled, false)
+	for range 100 {
+		fl.Skip()
+		fl.Touch("")
+	}
+	slept, _ = mt.lastSleep()
+	if slept {
+		t.Fatalf("should not have slept")
+	}
 }
