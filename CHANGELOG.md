@@ -1,6 +1,18 @@
 # Changelog
 All notable changes to Ergo will be documented in this file.
 
+## [2.19.3] - 2026-12-28
+
+At our request, [@csmith](https://github.com/csmith) donated a security audit of Ergo using Claude Mythos. This audit discovered a critical security vulnerability affecting Ergo deployments that use the PostgreSQL history backend. We urge affected deployments to upgrade as soon as possible. We apologize for the severity of the vulnerability, and the timing so soon after our previous point release.
+
+This release includes no changes to the config file format or database file format.
+
+### Security
+* Fixed attackers being able to read and insert private channel and direct messages in the PostgreSQL history backend without authorization ([GHSA-gj74-f57v-5w48](https://github.com/ergochat/ergo/security/advisories/GHSA-gj74-f57v-5w48), thanks [@csmith](https://github.com/csmith)!)
+
+### Internal
+* Release builds use Go 1.27.5; Docker builds use Go 1.26.12
+
 ## [2.19.2] - 2026-12-27
 
 Ergo v2.19.2 is a release addressing newly discovered security vulnerabilities, affecting a wide range of Ergo releases, some of which have no effective mitigations. We urge affected deployments to upgrade as soon as possible.
