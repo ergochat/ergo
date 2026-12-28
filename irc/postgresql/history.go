@@ -466,7 +466,7 @@ func (pg *PostgreSQL) forgetLoop() {
 
 // dequeue an item from the forget queue and process it
 func (pg *PostgreSQL) doForget() (found bool, err error) {
-	id, account, err := func() (id int64, account string, err error) {
+	id, account, err := func() (id int64, account []byte, err error) {
 		ctx, cancel := context.WithTimeout(context.Background(), cleanupPauseTime)
 		defer cancel()
 
@@ -474,12 +474,12 @@ func (pg *PostgreSQL) doForget() (found bool, err error) {
 			`SELECT forget.id, forget.account FROM forget LIMIT 1;`)
 		err = row.Scan(&id, &account)
 		if err == sql.ErrNoRows {
-			return 0, "", nil
+			return 0, nil, nil
 		}
 		return
 	}()
 
-	if err != nil || account == "" {
+	if err != nil || len(account) == 0 {
 		return false, err
 	}
 
@@ -499,7 +499,7 @@ func (pg *PostgreSQL) doForget() (found bool, err error) {
 		time.Sleep(elapsed)
 	}
 
-	pg.logger.Debug("postgres", "forget complete for account", account)
+	pg.logger.Debug("postgres", "forget complete for account", string(account))
 
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupPauseTime)
 	defer cancel()
@@ -507,7 +507,7 @@ func (pg *PostgreSQL) doForget() (found bool, err error) {
 	return
 }
 
-func (pg *PostgreSQL) doForgetIteration(account string) (count int, err error) {
+func (pg *PostgreSQL) doForgetIteration(account []byte) (count int, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupPauseTime)
 	defer cancel()
 
@@ -596,7 +596,7 @@ func (pg *PostgreSQL) Forget(account string) {
 	ctx, cancel := context.WithTimeout(context.Background(), pg.getTimeout())
 	defer cancel()
 
-	_, err := pg.db.ExecContext(ctx, `INSERT INTO forget (account) VALUES ($1);`, account)
+	_, err := pg.db.ExecContext(ctx, `INSERT INTO forget (account) VALUES ($1);`, []byte(account))
 	if pg.logError("can't insert into forget table", err) {
 		return
 	}
@@ -625,12 +625,12 @@ func (pg *PostgreSQL) AddChannelItem(target string, item history.Item, account s
 		return
 	}
 
-	err = pg.insertSequenceEntry(ctx, target, item.Message.Time.UnixNano(), id)
+	err = pg.insertSequenceEntry(ctx, []byte(target), item.Message.Time.UnixNano(), id)
 	if err != nil {
 		return
 	}
 
-	err = pg.insertAccountMessageEntry(ctx, id, account)
+	err = pg.insertAccountMessageEntry(ctx, id, []byte(account))
 	if err != nil {
 		return
 	}
@@ -638,7 +638,7 @@ func (pg *PostgreSQL) AddChannelItem(target string, item history.Item, account s
 	return
 }
 
-func (pg *PostgreSQL) insertSequenceEntry(ctx context.Context, target string, messageTime int64, id int64) (err error) {
+func (pg *PostgreSQL) insertSequenceEntry(ctx context.Context, target []byte, messageTime int64, id int64) (err error) {
 	_, err = pg.insertSequence.ExecContext(ctx, target, messageTime, id)
 	if err != nil {
 		return fmt.Errorf("could not insert sequence entry: %w", err)
@@ -646,7 +646,7 @@ func (pg *PostgreSQL) insertSequenceEntry(ctx context.Context, target string, me
 	return
 }
 
-func (pg *PostgreSQL) insertConversationEntry(ctx context.Context, target, correspondent string, messageTime int64, id int64) (err error) {
+func (pg *PostgreSQL) insertConversationEntry(ctx context.Context, target, correspondent []byte, messageTime int64, id int64) (err error) {
 	_, err = pg.insertConversation.ExecContext(ctx, target, correspondent, messageTime, id)
 	if err != nil {
 		return fmt.Errorf("could not insert conversations entry: %w", err)
@@ -654,7 +654,7 @@ func (pg *PostgreSQL) insertConversationEntry(ctx context.Context, target, corre
 	return
 }
 
-func (pg *PostgreSQL) insertCorrespondentsEntry(ctx context.Context, target, correspondent string, messageTime int64, historyId int64) (err error) {
+func (pg *PostgreSQL) insertCorrespondentsEntry(ctx context.Context, target, correspondent []byte, messageTime int64, historyId int64) (err error) {
 	_, err = pg.insertCorrespondent.ExecContext(ctx, target, correspondent, messageTime)
 	if err != nil {
 		return fmt.Errorf("could not insert correspondents entry: %w", err)
@@ -682,8 +682,8 @@ func (pg *PostgreSQL) insertBase(ctx context.Context, item history.Item) (id int
 	return
 }
 
-func (pg *PostgreSQL) insertAccountMessageEntry(ctx context.Context, id int64, account string) (err error) {
-	if account == "" || !pg.isTrackingAccountMessages() {
+func (pg *PostgreSQL) insertAccountMessageEntry(ctx context.Context, id int64, account []byte) (err error) {
+	if len(account) == 0 || !pg.isTrackingAccountMessages() {
 		return
 	}
 	_, err = pg.insertAccountMessage.ExecContext(ctx, id, account)
@@ -716,29 +716,34 @@ func (pg *PostgreSQL) AddDirectMessage(sender, senderAccount, recipient, recipie
 
 	nanotime := item.Message.Time.UnixNano()
 
+	senderBytes := []byte(sender)
+	senderAccountBytes := []byte(senderAccount)
+	recipientBytes := []byte(recipient)
+	recipientAccountBytes := []byte(recipientAccount)
+
 	if senderAccount != "" {
-		err = pg.insertConversationEntry(ctx, senderAccount, recipient, nanotime, id)
+		err = pg.insertConversationEntry(ctx, senderAccountBytes, recipientBytes, nanotime, id)
 		if err != nil {
 			return
 		}
-		err = pg.insertCorrespondentsEntry(ctx, senderAccount, recipient, nanotime, id)
+		err = pg.insertCorrespondentsEntry(ctx, senderAccountBytes, recipientBytes, nanotime, id)
 		if err != nil {
 			return
 		}
 	}
 
 	if recipientAccount != "" && sender != recipient {
-		err = pg.insertConversationEntry(ctx, recipientAccount, sender, nanotime, id)
+		err = pg.insertConversationEntry(ctx, recipientAccountBytes, senderBytes, nanotime, id)
 		if err != nil {
 			return
 		}
-		err = pg.insertCorrespondentsEntry(ctx, recipientAccount, sender, nanotime, id)
+		err = pg.insertCorrespondentsEntry(ctx, recipientAccountBytes, senderBytes, nanotime, id)
 		if err != nil {
 			return
 		}
 	}
 
-	err = pg.insertAccountMessageEntry(ctx, id, senderAccount)
+	err = pg.insertAccountMessageEntry(ctx, id, senderAccountBytes)
 	if err != nil {
 		return
 	}
@@ -797,6 +802,7 @@ func (pg *PostgreSQL) Export(account string, writer io.Writer) {
 
 	var err error
 	var lastSeen uint64
+	accountBytes := []byte(account)
 	for {
 		rows := func() (count int) {
 			ctx, cancel := context.WithTimeout(context.Background(), cleanupPauseTime)
@@ -807,7 +813,7 @@ func (pg *PostgreSQL) Export(account string, writer io.Writer) {
 				INNER JOIN history ON history.id = account_messages.history_id
 				INNER JOIN sequence ON account_messages.history_id = sequence.history_id
 				WHERE account_messages.account = $1 AND account_messages.history_id > $2
-				LIMIT $3`, account, lastSeen, cleanupRowLimit)
+				LIMIT $3`, accountBytes, lastSeen, cleanupRowLimit)
 			if rowsErr != nil {
 				err = rowsErr
 				return
@@ -925,8 +931,8 @@ func (pg *PostgreSQL) selectItems(ctx context.Context, query string, args ...int
 	return
 }
 
-func (pg *PostgreSQL) betweenTimestamps(ctx context.Context, target, correspondent string, after, before, cutoff time.Time, limit int) (results []history.Item, err error) {
-	useSequence := correspondent == ""
+func (pg *PostgreSQL) betweenTimestamps(ctx context.Context, target, correspondent []byte, after, before, cutoff time.Time, limit int) (results []history.Item, err error) {
+	useSequence := len(correspondent) == 0
 	table := "sequence"
 	if !useSequence {
 		table = "conversations"
@@ -974,7 +980,7 @@ func (pg *PostgreSQL) betweenTimestamps(ctx context.Context, target, corresponde
 	return
 }
 
-func (pg *PostgreSQL) listCorrespondentsInternal(ctx context.Context, target string, after, before, cutoff time.Time, limit int) (results []history.TargetListing, err error) {
+func (pg *PostgreSQL) listCorrespondentsInternal(ctx context.Context, target []byte, after, before, cutoff time.Time, limit int) (results []history.TargetListing, err error) {
 	after, before, ascending := history.MinMaxAsc(after, before, cutoff)
 	direction := "ASC"
 	if !ascending {
@@ -1033,7 +1039,7 @@ func (pg *PostgreSQL) ListCorrespondents(cftarget string, start, end time.Time, 
 
 	// TODO accept msgids here?
 
-	results, err = pg.listCorrespondentsInternal(ctx, cftarget, start, end, time.Time{}, limit)
+	results, err = pg.listCorrespondentsInternal(ctx, []byte(cftarget), start, end, time.Time{}, limit)
 	if err != nil {
 		return nil, fmt.Errorf("could not read correspondents: %w", err)
 	}
@@ -1063,7 +1069,7 @@ func (pg *PostgreSQL) ListChannels(cfchannels []string) (results []history.Targe
 			queryBuf.WriteString(", ")
 		}
 		fmt.Fprintf(&queryBuf, "$%d", i+1)
-		args = append(args, chname)
+		args = append(args, []byte(chname))
 	}
 	queryBuf.WriteString(`) ORDER BY sequence.target, sequence.nanotime DESC;`)
 
@@ -1101,8 +1107,8 @@ func (pg *PostgreSQL) Close() (err error) {
 // a single user's DMs, or a DM conversation)
 type postgreSQLHistorySequence struct {
 	pg            *PostgreSQL
-	target        string
-	correspondent string
+	target        []byte
+	correspondent []byte
 	cutoff        time.Time
 }
 
@@ -1151,8 +1157,8 @@ func (seq *postgreSQLHistorySequence) Ephemeral() bool {
 
 func (pg *PostgreSQL) MakeSequence(target, correspondent string, cutoff time.Time) history.Sequence {
 	return &postgreSQLHistorySequence{
-		target:        target,
-		correspondent: correspondent,
+		target:        []byte(target),
+		correspondent: []byte(correspondent),
 		pg:            pg,
 		cutoff:        cutoff,
 	}
