@@ -34,7 +34,9 @@ type ChannelSettings struct {
 // Channel represents a channel that clients can join.
 type Channel struct {
 	flags             modes.ModeSet
-	lists             map[modes.Mode]*UserMaskSet
+	banMaskSet        *UserMaskSet // +b, bans
+	exceptMaskSet     *UserMaskSet // +e, ban exception
+	inviteMaskSet     *UserMaskSet // +I, invite exception
 	key               string
 	forward           string
 	members           MemberSet
@@ -73,10 +75,13 @@ func NewChannel(s *Server, name, casefoldedName string, registered bool, regInfo
 		members:        make(MemberSet),
 		name:           name,
 		nameCasefolded: casefoldedName,
+		banMaskSet:     NewUserMaskSet(),
+		exceptMaskSet:  NewUserMaskSet(),
+		inviteMaskSet:  NewUserMaskSet(),
+		accountToUMode: make(map[string]modes.Mode),
 		server:         s,
 	}
 
-	channel.initializeLists()
 	channel.history.Initialize(0, 0)
 
 	if registered {
@@ -90,15 +95,6 @@ func NewChannel(s *Server, name, casefoldedName string, registered bool, regInfo
 	}
 
 	return channel
-}
-
-func (channel *Channel) initializeLists() {
-	channel.lists = map[modes.Mode]*UserMaskSet{
-		modes.BanMask:    NewUserMaskSet(),
-		modes.ExceptMask: NewUserMaskSet(),
-		modes.InviteMask: NewUserMaskSet(),
-	}
-	channel.accountToUMode = make(map[string]modes.Mode)
 }
 
 func (channel *Channel) resizeHistory(config *Config) {
@@ -137,9 +133,9 @@ func (channel *Channel) applyRegInfo(chanReg RegisteredChannel) {
 	for account, mode := range chanReg.AccountToUMode {
 		channel.accountToUMode[account] = mode
 	}
-	channel.lists[modes.BanMask].SetMasks(chanReg.Bans)
-	channel.lists[modes.InviteMask].SetMasks(chanReg.Invites)
-	channel.lists[modes.ExceptMask].SetMasks(chanReg.Excepts)
+	channel.banMaskSet.SetMasks(chanReg.Bans)
+	channel.inviteMaskSet.SetMasks(chanReg.Invites)
+	channel.exceptMaskSet.SetMasks(chanReg.Excepts)
 }
 
 // obtain a consistent snapshot of the channel state that can be persisted to the DB
@@ -161,9 +157,9 @@ func (channel *Channel) ExportRegistration() (info RegisteredChannel) {
 	info.Modes = channel.flags.AllModes()
 	info.UserLimit = channel.userLimit
 
-	info.Bans = channel.lists[modes.BanMask].Masks()
-	info.Invites = channel.lists[modes.InviteMask].Masks()
-	info.Excepts = channel.lists[modes.ExceptMask].Masks()
+	info.Bans = channel.banMaskSet.Masks()
+	info.Invites = channel.inviteMaskSet.Masks()
+	info.Excepts = channel.exceptMaskSet.Masks()
 	info.AccountToUMode = maps.Clone(channel.accountToUMode)
 
 	info.Settings = channel.settings
@@ -343,9 +339,13 @@ func (channel *Channel) SetUnregistered(expectedFounder string) {
 func (channel *Channel) resetAccess() {
 	defer channel.MarkDirty(IncludeLists)
 
+	channel.banMaskSet.SetMasks(nil)
+	channel.exceptMaskSet.SetMasks(nil)
+	channel.inviteMaskSet.SetMasks(nil)
+
 	channel.stateMutex.Lock()
 	defer channel.stateMutex.Unlock()
-	channel.initializeLists()
+	channel.accountToUMode = make(map[string]modes.Mode)
 	if channel.registeredFounder != "" {
 		channel.accountToUMode[channel.registeredFounder] = modes.ChannelFounder
 	}
@@ -465,7 +465,8 @@ func (channel *Channel) Names(client *Client, rb *ResponseBuffer) {
 	isMultiPrefix := rb.session.capabilities.Has(caps.MultiPrefix)
 	isUserhostInNames := rb.session.capabilities.Has(caps.UserhostInNames)
 
-	maxNamLen := 480 - len(client.server.name) - len(client.Nick()) - len(chname)
+	cnick := client.Nick()
+	maxNamLen := 480 - len(client.server.name) - len(cnick) - len(chname)
 	var tl utils.TokenLineBuilder
 	tl.Initialize(maxNamLen, " ")
 	if isJoined || !channel.flags.HasMode(modes.Secret) || isOper {
@@ -488,9 +489,9 @@ func (channel *Channel) Names(client *Client, rb *ResponseBuffer) {
 	}
 
 	for _, line := range tl.Lines() {
-		rb.Add(nil, client.server.name, RPL_NAMREPLY, client.nick, symbol, chname, line)
+		rb.Add(nil, client.server.name, RPL_NAMREPLY, cnick, symbol, chname, line)
 	}
-	rb.Add(nil, client.server.name, RPL_ENDOFNAMES, client.nick, chname, client.t("End of NAMES list"))
+	rb.Add(nil, client.server.name, RPL_ENDOFNAMES, cnick, chname, client.t("End of NAMES list"))
 }
 
 // does `clientMode` give you privileges to grant/remove `targetMode` to/from people,
@@ -801,20 +802,20 @@ func (channel *Channel) Join(client *Client, key string, isSajoin bool, rb *Resp
 
 		// #1901: +h and up exempt from all restrictions, but +v additionally exempts from +i:
 		if channel.flags.HasMode(modes.InviteOnly) && persistentMode == 0 &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+			!channel.inviteMaskSet.Match(details.nickMaskCasefolded) {
 			return errInviteOnly, forward
 		}
 
-		if channel.lists[modes.BanMask].Match(details.nickMaskCasefolded) &&
-			!channel.lists[modes.ExceptMask].Match(details.nickMaskCasefolded) &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+		if channel.banMaskSet.Match(details.nickMaskCasefolded) &&
+			!channel.exceptMaskSet.Match(details.nickMaskCasefolded) &&
+			!channel.inviteMaskSet.Match(details.nickMaskCasefolded) {
 			// do not forward people who are banned:
 			return errBanned, ""
 		}
 
 		if details.account == "" &&
 			(channel.flags.HasMode(modes.RegisteredOnly) || channel.server.Defcon() <= 2) &&
-			!channel.lists[modes.InviteMask].Match(details.nickMaskCasefolded) {
+			!channel.inviteMaskSet.Match(details.nickMaskCasefolded) {
 			return errRegisteredOnly, forward
 		}
 	}
@@ -1227,20 +1228,21 @@ func (channel *Channel) SendTopic(client *Client, rb *ResponseBuffer, sendNoTopi
 	_, hasClient := channel.members[client]
 	channel.stateMutex.RUnlock()
 
+	cnick := client.Nick()
 	if !hasClient {
-		rb.Add(nil, client.server.name, ERR_NOTONCHANNEL, client.Nick(), channel.name, client.t("You're not on that channel"))
+		rb.Add(nil, client.server.name, ERR_NOTONCHANNEL, cnick, name, client.t("You're not on that channel"))
 		return
 	}
 
 	if topic == "" {
 		if sendNoTopic {
-			rb.Add(nil, client.server.name, RPL_NOTOPIC, client.nick, name, client.t("No topic is set"))
+			rb.Add(nil, client.server.name, RPL_NOTOPIC, cnick, name, client.t("No topic is set"))
 		}
 		return
 	}
 
-	rb.Add(nil, client.server.name, RPL_TOPIC, client.nick, name, topic)
-	rb.Add(nil, client.server.name, RPL_TOPICTIME, client.nick, name, topicSetBy, strconv.FormatInt(topicSetTime.Unix(), 10))
+	rb.Add(nil, client.server.name, RPL_TOPIC, cnick, name, topic)
+	rb.Add(nil, client.server.name, RPL_TOPICTIME, cnick, name, topicSetBy, strconv.FormatInt(topicSetTime.Unix(), 10))
 }
 
 // SetTopic sets the topic of this channel, if the client is allowed to do so.
@@ -1257,14 +1259,15 @@ func (channel *Channel) SetTopic(client *Client, topic string, rb *ResponseBuffe
 
 	topic = ircmsg.TruncateUTF8Safe(topic, client.server.Config().Limits.TopicLen)
 
+	details := client.Details()
+
 	channel.stateMutex.Lock()
 	chname := channel.name
 	channel.topic = topic
-	channel.topicSetBy = client.nickMaskString
+	channel.topicSetBy = details.nickMask
 	channel.topicSetTime = time.Now().UTC()
 	channel.stateMutex.Unlock()
 
-	details := client.Details()
 	isBot := client.HasMode(modes.Bot)
 	message := utils.MakeMessage(topic)
 	rb.AddFromClient(message.Time, message.Msgid, details.nickMask, details.accountName, isBot, nil, "TOPIC", chname, topic)
@@ -1318,18 +1321,18 @@ func (channel *Channel) CanSpeak(client *Client) (bool, modes.Mode) {
 }
 
 func (channel *Channel) isMuted(client *Client) bool {
-	muteRe := channel.lists[modes.BanMask].MuteRegexp()
+	muteRe := channel.banMaskSet.MuteRegexp()
 	if muteRe == nil {
 		return false
 	}
 	nuh := client.NickMaskCasefolded()
-	return muteRe.MatchString(nuh) && !channel.lists[modes.ExceptMask].MatchMute(nuh)
+	return muteRe.MatchString(nuh) && !channel.exceptMaskSet.MatchMute(nuh)
 }
 
 func (channel *Channel) relayNickMuted(relayNick string) bool {
 	relayNUH := fmt.Sprintf("%s!*@*", relayNick)
-	return channel.lists[modes.BanMask].MatchMute(relayNUH) &&
-		!channel.lists[modes.ExceptMask].MatchMute(relayNUH)
+	return channel.banMaskSet.MatchMute(relayNUH) &&
+		!channel.exceptMaskSet.MatchMute(relayNUH)
 }
 
 func msgCommandToHistType(command string) (history.ItemType, error) {
@@ -1538,24 +1541,42 @@ func (channel *Channel) applyModeToMember(client *Client, change modes.ModeChang
 	return
 }
 
+func (channel *Channel) maskSetForMode(mode modes.Mode) *UserMaskSet {
+	switch mode {
+	case modes.BanMask:
+		return channel.banMaskSet
+	case modes.ExceptMask:
+		return channel.exceptMaskSet
+	case modes.InviteMask:
+		return channel.inviteMaskSet
+	default:
+		// this would panic later so just panic now
+		panic(fmt.Sprintf("no list for mode %s", mode.String()))
+	}
+}
+
 // ShowMaskList shows the given list to the client.
 func (channel *Channel) ShowMaskList(client *Client, mode modes.Mode, rb *ResponseBuffer) {
 	// choose appropriate modes
 	var rpllist, rplendoflist string
-	if mode == modes.BanMask {
+	switch mode {
+	case modes.BanMask:
 		rpllist = RPL_BANLIST
 		rplendoflist = RPL_ENDOFBANLIST
-	} else if mode == modes.ExceptMask {
+	case modes.ExceptMask:
 		rpllist = RPL_EXCEPTLIST
 		rplendoflist = RPL_ENDOFEXCEPTLIST
-	} else if mode == modes.InviteMask {
+	case modes.InviteMask:
 		rpllist = RPL_INVEXLIST
 		rplendoflist = RPL_ENDOFINVEXLIST
+	default:
+		channel.server.logger.Error("internal", "channel mode has no list", mode.String())
+		return
 	}
 
 	nick := client.Nick()
 	chname := channel.Name()
-	for mask, info := range channel.lists[mode].Masks() {
+	for mask, info := range channel.maskSetForMode(mode).Masks() {
 		rb.Add(nil, client.server.name, rpllist, nick, chname, mask, info.CreatorNickmask, strconv.FormatInt(info.TimeCreated.Unix(), 10))
 	}
 

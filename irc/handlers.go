@@ -397,7 +397,7 @@ func logPasswordFailure(server *Server, session *Session, system, target string)
 
 func sendAuthErrorResponse(client *Client, rb *ResponseBuffer, err error) {
 	msg := authErrorToMessage(client.server, err)
-	rb.Add(nil, client.server.name, ERR_SASLFAIL, client.nick, fmt.Sprintf("%s: %s", client.t("SASL authentication failed"), client.t(msg)))
+	rb.Add(nil, client.server.name, ERR_SASLFAIL, client.Nick(), fmt.Sprintf("%s: %s", client.t("SASL authentication failed"), client.t(msg)))
 	if err == errAccountUnverified {
 		rb.Add(nil, client.server.name, "NOTE", "AUTHENTICATE", "VERIFICATION_REQUIRED", "*", client.t(err.Error()))
 	}
@@ -436,7 +436,7 @@ func authExternalHandler(server *Server, client *Client, session *Session, value
 	if rb.session.certfp != "" || len(rb.session.cookies) != 0 {
 		err = server.accounts.AuthenticateByCertificateOrCookies(client, rb.session.certfp, rb.session.peerCerts, rb.session.cookies, authzid)
 	} else {
-		rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed; no external credentials found (certificate or cookies)"))
+		rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed; no external credentials found (certificate or cookies)"))
 		return false
 	}
 
@@ -488,7 +488,7 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 			}
 			authzid := session.sasl.scramConv.AuthzID()
 			if authzid != "" && authzid != authcid {
-				rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed: authcid and authzid should be the same"))
+				rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed: authcid and authzid should be the same"))
 				return false
 			}
 			account, err := server.accounts.LoadAccount(authcid)
@@ -498,10 +498,10 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 				sendSuccessfulAccountAuth(nil, client, rb, true)
 			} else {
 				server.logger.Error("internal", "SCRAM succeeded but couldn't load account", authcid, err.Error())
-				rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed"))
+				rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
 			}
 		} else {
-			rb.Add(nil, server.name, ERR_SASLFAIL, client.nick, client.t("SASL authentication failed"))
+			rb.Add(nil, server.name, ERR_SASLFAIL, client.Nick(), client.t("SASL authentication failed"))
 		}
 		return false
 	}
@@ -589,9 +589,9 @@ func awayHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	wasAway, nowAway := rb.session.SetAway(awayMessage)
 
 	if nowAway != "" {
-		rb.Add(nil, server.name, RPL_NOWAWAY, client.nick, client.t("You have been marked as being away"))
+		rb.Add(nil, server.name, RPL_NOWAWAY, client.Nick(), client.t("You have been marked as being away"))
 	} else {
-		rb.Add(nil, server.name, RPL_UNAWAY, client.nick, client.t("You are no longer marked as being away"))
+		rb.Add(nil, server.name, RPL_UNAWAY, client.Nick(), client.t("You are no longer marked as being away"))
 	}
 
 	if client.registered && wasAway != nowAway {
@@ -783,7 +783,7 @@ func capHandler(server *Server, client *Client, msg ircmsg.Message, rb *Response
 	}
 
 	sendCapLines := func(cset *caps.Set, values caps.Values) {
-		version := rb.session.capVersion
+		version := rb.session.CapVersion()
 		// we're working around two bugs:
 		// 1. WeeChat 1.4 won't accept the CAP reply unless it contains the server.name source
 		// 2. old versions of Kiwi and The Lounge can't parse multiline CAP LS 302 (#661),
@@ -830,8 +830,8 @@ func capHandler(server *Server, client *Client, msg ircmsg.Message, rb *Response
 		if 1 < len(msg.Params) {
 			num, err := strconv.Atoi(msg.Params[1])
 			newVersion := caps.Version(num)
-			if err == nil && rb.session.capVersion < newVersion {
-				rb.session.capVersion = newVersion
+			if err == nil && rb.session.CapVersion() < newVersion {
+				rb.session.SetCapVersion(newVersion)
 			}
 		}
 		sendCapLines(supportedCaps, config.Server.capValues)
@@ -1189,7 +1189,7 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	// check oper permissions
 	oper := client.Oper()
 	if !oper.HasRoleCapab("ban") {
-		rb.Add(nil, server.name, ERR_NOPRIVS, client.nick, msg.Command, client.t("Insufficient oper privs"))
+		rb.Add(nil, server.name, ERR_NOPRIVS, client.Nick(), msg.Command, client.t("Insufficient oper privs"))
 		return false
 	}
 
@@ -1235,7 +1235,7 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 
 	// get host
 	if len(msg.Params) < currentArg+1 {
-		rb.Add(nil, server.name, ERR_NEEDMOREPARAMS, client.nick, msg.Command, client.t("Not enough parameters"))
+		rb.Add(nil, server.name, ERR_NEEDMOREPARAMS, client.Nick(), msg.Command, client.t("Not enough parameters"))
 		return false
 	}
 	hostString := msg.Params[currentArg]
@@ -1245,18 +1245,18 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	hostNet, err := utils.NormalizedNetFromString(hostString)
 
 	if err != nil {
-		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.nick, msg.Command, client.t("Could not parse IP address or CIDR network"))
+		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), msg.Command, client.t("Could not parse IP address or CIDR network"))
 		return false
 	}
 
 	if !dlineMyself && hostNet.Contains(rb.session.IP()) {
-		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.nick, msg.Command, client.t("This ban matches you. To DLINE yourself, you must use the command:  /DLINE MYSELF <arguments>"))
+		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), msg.Command, client.t("This ban matches you. To DLINE yourself, you must use the command:  /DLINE MYSELF <arguments>"))
 		return false
 	}
 
 	// check remote
 	if len(msg.Params) > currentArg && msg.Params[currentArg] == "ON" {
-		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.nick, msg.Command, client.t("Remote servers not yet supported"))
+		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), msg.Command, client.t("Remote servers not yet supported"))
 		return false
 	}
 
@@ -1279,10 +1279,10 @@ func dlineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	hostString = utils.NetToNormalizedString(hostNet)
 	if duration != 0 {
 		rb.Notice(fmt.Sprintf(client.t("Added temporary (%[1]s) D-Line for %[2]s"), duration.String(), hostString))
-		snoDescription = fmt.Sprintf(ircfmt.Unescape("%s [%s]$r added temporary (%s) D-Line for %s"), client.nick, operName, duration.String(), hostString)
+		snoDescription = fmt.Sprintf(ircfmt.Unescape("%s [%s]$r added temporary (%s) D-Line for %s"), client.Nick(), operName, duration.String(), hostString)
 	} else {
 		rb.Notice(fmt.Sprintf(client.t("Added D-Line for %s"), hostString))
-		snoDescription = fmt.Sprintf(ircfmt.Unescape("%s [%s]$r added D-Line for %s"), client.nick, operName, hostString)
+		snoDescription = fmt.Sprintf(ircfmt.Unescape("%s [%s]$r added D-Line for %s"), client.Nick(), operName, hostString)
 	}
 	server.snomasks.Send(sno.LocalXline, snoDescription)
 
@@ -1533,7 +1533,7 @@ func isonHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 		}
 	}
 
-	rb.Add(nil, server.name, RPL_ISON, client.nick, strings.Join(ison, " "))
+	rb.Add(nil, server.name, RPL_ISON, client.Nick(), strings.Join(ison, " "))
 	return false
 }
 
@@ -1681,7 +1681,7 @@ func kickHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	channels := strings.Split(msg.Params[0], ",")
 	users := strings.Split(msg.Params[1], ",")
 	if (len(channels) != len(users)) && (len(users) != 1) && (len(channels) != 1) {
-		rb.Add(nil, server.name, ERR_NEEDMOREPARAMS, client.nick, "KICK", client.t("Not enough parameters"))
+		rb.Add(nil, server.name, ERR_NEEDMOREPARAMS, client.Nick(), "KICK", client.t("Not enough parameters"))
 		return false
 	}
 
@@ -1726,13 +1726,13 @@ func kickHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	for _, kick := range kicks {
 		channel := server.channels.Get(kick.channel)
 		if channel == nil {
-			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(kick.channel), client.t("No such channel"))
+			rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(kick.channel), client.t("No such channel"))
 			continue
 		}
 
 		target := server.clients.Get(kick.nick)
 		if target == nil {
-			rb.Add(nil, server.name, ERR_NOSUCHNICK, client.nick, utils.SafeErrorParam(kick.nick), client.t("No such nick"))
+			rb.Add(nil, server.name, ERR_NOSUCHNICK, client.Nick(), utils.SafeErrorParam(kick.nick), client.t("No such nick"))
 			continue
 		}
 		channel.Kick(client, target, comment, rb, false)
@@ -1893,7 +1893,7 @@ func klineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 			for _, clientMask := range mcl.AllNickmasks() {
 				if matcher.MatchString(clientMask) {
 					clientsToKill = append(clientsToKill, mcl)
-					killedClientNicks = append(killedClientNicks, mcl.nick)
+					killedClientNicks = append(killedClientNicks, mcl.Nick())
 					break
 				}
 			}
@@ -2080,7 +2080,7 @@ func cmodeHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 	channel := server.channels.Get(msg.Params[0])
 
 	if channel == nil {
-		rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(msg.Params[0]), client.t("No such channel"))
+		rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(msg.Params[0]), client.t("No such channel"))
 		return false
 	}
 
@@ -2093,7 +2093,7 @@ func cmodeHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 
 		// alert for unknown mode changes
 		for _, char := range unknown {
-			rb.Add(nil, server.name, ERR_UNKNOWNMODE, client.nick, string(char), client.t("is an unknown mode character to me"))
+			rb.Add(nil, server.name, ERR_UNKNOWNMODE, client.Nick(), string(char), client.t("is an unknown mode character to me"))
 		}
 		if len(unknown) != 0 && len(changes) == 0 {
 			return false
@@ -2124,7 +2124,7 @@ func announceCmodeChanges(channel *Channel, applied modes.ModeChanges, source, a
 		for _, changeString := range changeStrings {
 			message.Split = append(message.Split, utils.MessagePair{Message: changeString})
 		}
-		args := append([]string{channel.name}, changeStrings...)
+		args := append([]string{channel.Name()}, changeStrings...)
 		rb.AddFromClient(message.Time, message.Msgid, source, accountName, isBot, nil, "MODE", args...)
 		for _, member := range channel.Members() {
 			for _, session := range member.Sessions() {
@@ -2999,7 +2999,7 @@ func partHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 // PASS <password>
 func passHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	if client.registered {
-		rb.Add(nil, server.name, ERR_ALREADYREGISTRED, client.nick, client.t("You may not reregister"))
+		rb.Add(nil, server.name, ERR_ALREADYREGISTRED, client.Nick(), client.t("You may not reregister"))
 		return false
 	}
 	// only give them one try to run the PASS command (if a server password is set,
@@ -3312,7 +3312,7 @@ func registerHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 		rb.Add(nil, server.name, "FAIL", "REGISTER", "COMPLETE_CONNECTION_REQUIRED", accountName, client.t("You must complete the connection before registering your account"))
 		return
 	}
-	if client.registerCmdSent || client.Account() != "" {
+	if client.LoggedIntoAccount() || rb.session.registerCmdSent {
 		rb.Add(nil, server.name, "FAIL", "REGISTER", "ALREADY_REGISTERED", accountName, client.t("You have already registered or attempted to register"))
 		return
 	}
@@ -3345,7 +3345,7 @@ func registerHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 			}
 		} else {
 			rb.Add(nil, server.name, "REGISTER", "VERIFICATION_REQUIRED", accountName, fmt.Sprintf(client.t("Account created, pending verification; verification code has been sent to %s"), callbackValue))
-			client.registerCmdSent = true
+			rb.session.registerCmdSent = true
 			announcePendingReg(client, rb, accountName)
 		}
 	case errAccountAlreadyRegistered, errAccountAlreadyUnregistered, errAccountMustHoldNick:
@@ -4033,7 +4033,7 @@ func summonHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 
 // TIME
 func timeHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
-	rb.Add(nil, server.name, RPL_TIME, client.nick, server.name, time.Now().UTC().Format(time.RFC1123))
+	rb.Add(nil, server.name, RPL_TIME, client.Nick(), server.name, time.Now().UTC().Format(time.RFC1123))
 	return false
 }
 
@@ -4252,7 +4252,7 @@ func performTokenValidate(server *Server, config *Config, client *Client, servic
 func topicHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	channel := server.channels.Get(msg.Params[0])
 	if channel == nil {
-		rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.nick, utils.SafeErrorParam(msg.Params[0]), client.t("No such channel"))
+		rb.Add(nil, server.name, ERR_NOSUCHCHANNEL, client.Nick(), utils.SafeErrorParam(msg.Params[0]), client.t("No such channel"))
 		return false
 	}
 
@@ -4269,7 +4269,7 @@ func unDLineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 	// check oper permissions
 	oper := client.Oper()
 	if !oper.HasRoleCapab("ban") {
-		rb.Add(nil, server.name, ERR_NOPRIVS, client.nick, msg.Command, client.t("Insufficient oper privs"))
+		rb.Add(nil, server.name, ERR_NOPRIVS, client.Nick(), msg.Command, client.t("Insufficient oper privs"))
 		return false
 	}
 
@@ -4280,20 +4280,20 @@ func unDLineHandler(server *Server, client *Client, msg ircmsg.Message, rb *Resp
 	hostNet, err := flatip.ParseToNormalizedNet(hostString)
 
 	if err != nil {
-		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.nick, msg.Command, client.t("Could not parse IP address or CIDR network"))
+		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), msg.Command, client.t("Could not parse IP address or CIDR network"))
 		return false
 	}
 
 	err = server.dlines.RemoveNetwork(hostNet)
 
 	if err != nil {
-		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.nick, msg.Command, fmt.Sprintf(client.t("Could not remove ban [%s]"), err.Error()))
+		rb.Add(nil, server.name, ERR_UNKNOWNERROR, client.Nick(), msg.Command, fmt.Sprintf(client.t("Could not remove ban [%s]"), err.Error()))
 		return false
 	}
 
 	hostString = hostNet.String()
 	rb.Notice(fmt.Sprintf(client.t("Removed D-Line for %s"), hostString))
-	server.snomasks.Send(sno.LocalXline, fmt.Sprintf(ircfmt.Unescape("%s$r removed D-Line for %s"), client.nick, hostString))
+	server.snomasks.Send(sno.LocalXline, fmt.Sprintf(ircfmt.Unescape("%s$r removed D-Line for %s"), client.Nick(), hostString))
 	return false
 }
 
@@ -4441,7 +4441,7 @@ func usersHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 
 // VERSION
 func versionHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
-	rb.Add(nil, server.name, RPL_VERSION, client.nick, Ver, server.name)
+	rb.Add(nil, server.name, RPL_VERSION, client.Nick(), Ver, server.name)
 	server.RplISupport(client, rb)
 	return false
 }
@@ -4634,7 +4634,7 @@ func (client *Client) rplWhoReply(channel *Channel, target *Client, rb *Response
 	if fields.Has('c') {
 		fChannel := "*"
 		if channel != nil {
-			fChannel = channel.name
+			fChannel = channel.Name()
 		}
 		params = append(params, fChannel)
 	}
@@ -4959,7 +4959,7 @@ func whoisHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 		}
 		// fall through, ENDOFWHOIS is always sent
 	}
-	rb.Add(nil, server.name, RPL_ENDOFWHOIS, client.nick, utils.SafeErrorParam(masksString), client.t("End of /WHOIS list"))
+	rb.Add(nil, server.name, RPL_ENDOFWHOIS, client.Nick(), utils.SafeErrorParam(masksString), client.t("End of /WHOIS list"))
 	return false
 }
 

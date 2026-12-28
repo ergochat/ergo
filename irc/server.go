@@ -638,17 +638,18 @@ func (server *Server) Lusers(client *Client, rb *ResponseBuffer) {
 // MOTD serves the Message of the Day.
 func (server *Server) MOTD(client *Client, rb *ResponseBuffer) {
 	motdLines := server.Config().Server.motdLines
+	nick := client.Nick()
 
 	if len(motdLines) < 1 {
-		rb.Add(nil, server.name, ERR_NOMOTD, client.nick, client.t("MOTD File is missing"))
+		rb.Add(nil, server.name, ERR_NOMOTD, nick, client.t("MOTD File is missing"))
 		return
 	}
 
-	rb.Add(nil, server.name, RPL_MOTDSTART, client.nick, fmt.Sprintf(client.t("- %s Message of the day - "), server.name))
+	rb.Add(nil, server.name, RPL_MOTDSTART, nick, fmt.Sprintf(client.t("- %s Message of the day - "), server.name))
 	for _, line := range motdLines {
-		rb.Add(nil, server.name, RPL_MOTD, client.nick, line)
+		rb.Add(nil, server.name, RPL_MOTD, nick, line)
 	}
-	rb.Add(nil, server.name, RPL_ENDOFMOTD, client.nick, client.t("End of MOTD command"))
+	rb.Add(nil, server.name, RPL_ENDOFMOTD, nick, client.t("End of MOTD command"))
 }
 
 func (server *Server) handleAutojoins(session *Session, channelNames []string) {
@@ -667,7 +668,7 @@ func (client *Client) whoisChannelsNames(target *Client, multiPrefix bool, hasPr
 			// client can't see *this* channel membership
 			continue
 		}
-		chstrs = append(chstrs, channel.ClientPrefixes(target, multiPrefix)+channel.name)
+		chstrs = append(chstrs, channel.ClientPrefixes(target, multiPrefix)+channel.Name())
 	}
 	return chstrs
 }
@@ -947,7 +948,7 @@ func (server *Server) applyConfig(config *Config) (err error) {
 			}
 		}
 		if !addedCaps.Empty() {
-			for _, capStr := range added[sSession.capVersion] {
+			for _, capStr := range added[sSession.CapVersion()] {
 				sSession.Send(nil, server.name, "CAP", sSession.client.Nick(), "NEW", capStr)
 			}
 		}

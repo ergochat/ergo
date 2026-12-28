@@ -255,7 +255,7 @@ func (clients *ClientManager) AllWithCapsNotify() (sessions []*Session) {
 	for _, client := range clients.byNick {
 		for _, session := range client.Sessions() {
 			// cap-notify is implicit in cap version 302 and above
-			if session.capabilities.Has(caps.CapNotify) || 302 <= session.capVersion {
+			if session.capabilities.Has(caps.CapNotify) || 302 <= session.CapVersion() {
 				sessions = append(sessions, session)
 			}
 		}

@@ -204,11 +204,8 @@ func (client *Client) Hostname() string {
 }
 
 func (client *Client) Away() (result bool, message string) {
-	client.stateMutex.Lock()
-	message = client.awayMessage
-	client.stateMutex.Unlock()
-	result = client.awayMessage != ""
-	return
+	message = client.AwayMessage()
+	return message != "", message
 }
 
 func (session *Session) SetAway(awayMessage string) (wasAway, nowAway string) {
@@ -836,6 +833,14 @@ func (channel *Channel) UUID() utils.UUID {
 	channel.stateMutex.RLock()
 	defer channel.stateMutex.RUnlock()
 	return channel.uuid
+}
+
+func (session *Session) CapVersion() caps.Version {
+	return caps.Version(session.capVersion.Load())
+}
+
+func (session *Session) SetCapVersion(version caps.Version) {
+	session.capVersion.Store(uint32(version))
 }
 
 func (session *Session) isSubscribedTo(key string) bool {
