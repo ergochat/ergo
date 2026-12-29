@@ -44,6 +44,8 @@ Ergo is a fork of the [Ergonomadic](https://github.com/jlatt/ergonomadic) IRC da
 
 Download the latest release from this page: https://github.com/ergochat/ergo/releases/latest
 
+To get notified when a new release comes out, see [Staying up to date](https://github.com/ergochat/ergo/blob/master/docs/MANUAL.md#staying-up-to-date) in the manual.
+
 Extract it into a folder, then run the following commands:
 
 ```sh

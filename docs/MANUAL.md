@@ -28,6 +28,7 @@ _Copyright © Daniel Oaks <daniel@danieloaks.net>, Shivaram Lingamneni <slingamn
     - [Environment variables](#environment-variables)
     - [Productionizing with systemd](#productionizing-with-systemd)
     - [Using valid TLS certificates](#using-valid-tls-certificates)
+    - [Staying up to date](#staying-up-to-date)
     - [Upgrading to a new version of Ergo](#upgrading-to-a-new-version-of-ergo)
 - [Features](#features)
     - [User Accounts](#user-accounts)
@@ -226,6 +227,17 @@ systemctl reload ergo.service
 Executing this script manually will install the certificates for the first time and perform a rehash, enabling them.
 
 If you are using Certbot 0.29.0 or higher, you can also change the ownership of the files under `/etc/letsencrypt` so that the ergo user can read them, as described in the [UnrealIRCd documentation](https://www.unrealircd.org/docs/Setting_up_certbot_for_use_with_UnrealIRCd#Tweaking_permissions_on_the_key_file).
+
+
+## Staying up to date
+
+To get notified when a new version of Ergo is released:
+
+1. On GitHub, click **Watch**, choose **Custom**, and select **Releases** at the top of the repository page.
+1. Subscribe to the [GitHub release feed](https://github.com/ergochat/ergo/releases.atom).
+1. Subscribe to the [project feed](https://ergo.chat/feed.xml), which announces new releases.
+
+If you run Ergo from Docker, the `stable` tag of the [official image](https://ghcr.io/ergochat/ergo) tracks the latest stable release; pulling `ghcr.io/ergochat/ergo:stable` again picks up new releases.
 
 
 ## Upgrading to a new version of Ergo
