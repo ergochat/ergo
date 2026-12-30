@@ -1488,7 +1488,7 @@ func (am *AccountManager) preemptNickConflict(client *Client, accountName string
 	// even for a brief period. there is still a race here across the login
 	// process that needs to be caught by fixupNickEqualsAccount
 	if client.registered {
-		if clientAlready := am.server.clients.Get(accountName); clientAlready != nil {
+		if clientAlready := am.server.clients.Get(accountName); clientAlready != nil && clientAlready != client {
 			if am.server.Config().Accounts.NickReservation.ForceNickEqualsAccount || clientAlready.AlwaysOn() {
 				return errNickAccountMismatch
 			}
