@@ -1376,9 +1376,17 @@ func (client *Client) destroy(session *Session) {
 
 	// should we destroy the whole client this time?
 	shouldDestroy := !client.destroyed && remainingSessions == 0 && !alwaysOn
-	// decrement stats on a true destroy, or for the removal of the last connected session
-	// of an always-on client
-	shouldDecrement := shouldDestroy || (alwaysOn && len(sessionsToDestroy) != 0 && len(client.sessions) == 0)
+	// should we decrement stats?
+	var shouldDecrement bool
+	if alwaysOn {
+		// check that the session count went from nonzero to zero (KILL or SUSPEND
+		// of an always-on client with no active sessions does not count, since
+		// we already stopped tracking them when they lost their last session)
+		shouldDecrement = len(sessionsToDestroy) != 0 && len(client.sessions) == 0
+	} else {
+		// if they're not always-on, shouldDestroy on *Client means their presence is over
+		shouldDecrement = shouldDestroy
+	}
 	if shouldDestroy {
 		// if it's our job to destroy it, don't let anyone else try
 		client.destroyed = true
