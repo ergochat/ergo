@@ -483,6 +483,17 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		return false
 	}
 
+	// Apply default user modes (without updating the invisible counter)
+	// The number of invisible users will be updated by server.stats.Register
+	// if we're using default user mode +i.
+	for _, defaultMode := range config.Accounts.defaultUserModes {
+		c.SetMode(defaultMode, true)
+	}
+
+	// count new user in statistics (before instant kill conditions like KLINE
+	// or a new account suspension, see #1303)
+	server.stats.Register(c.HasMode(modes.Invisible))
+
 	// Suspend, Unregister, ModifyAccountSettings, etc. cannot see unregistered
 	// clients, so they race against the handshake. Do a final check here before the
 	// client has a chance to do anything:
@@ -499,11 +510,15 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		}
 	}
 
-	// Apply default user modes (without updating the invisible counter)
-	// The number of invisible users will be updated by server.stats.Register
-	// if we're using default user mode +i.
-	for _, defaultMode := range config.Accounts.defaultUserModes {
-		c.SetMode(defaultMode, true)
+	// check KLINEs (#671: ignore KLINEs for loopback connections)
+	if !session.IP().IsLoopback() || session.isTor {
+		isBanned, info := server.klines.CheckMasks(c.AllNickmasks()...)
+		if isBanned && !(info.RequireSASL && session.client.Account() != "") {
+			c.setKlined()
+			c.Quit(info.BanMessage(c.t("You are banned from this server (%s)")), nil, nil)
+			server.logger.Info("connect", session.connID, "Client rejected by k-line", c.NickMaskString())
+			return true
+		}
 	}
 
 	c.applyPreregMetadata(session)
@@ -515,20 +530,6 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	// order to persist the realname and the user modes:
 	if c.AlwaysOn() {
 		c.markDirty(IncludeAllAttrs)
-	}
-
-	// count new user in statistics (before checking KLINEs, see #1303)
-	server.stats.Register(c.HasMode(modes.Invisible))
-
-	// check KLINEs (#671: ignore KLINEs for loopback connections)
-	if !session.IP().IsLoopback() || session.isTor {
-		isBanned, info := server.klines.CheckMasks(c.AllNickmasks()...)
-		if isBanned && !(info.RequireSASL && session.client.Account() != "") {
-			c.setKlined()
-			c.Quit(info.BanMessage(c.t("You are banned from this server (%s)")), nil, nil)
-			server.logger.Info("connect", session.connID, "Client rejected by k-line", c.NickMaskString())
-			return true
-		}
 	}
 
 	server.playRegistrationBurst(session)
