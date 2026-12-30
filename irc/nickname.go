@@ -5,9 +5,7 @@
 package irc
 
 import (
-	"crypto/rand"
 	"fmt"
-	"strings"
 
 	"github.com/ergochat/ergo/irc/history"
 	"github.com/ergochat/ergo/irc/modes"
@@ -135,25 +133,6 @@ func performNickChange(server *Server, client *Client, target *Client, session *
 		client.server.monitorManager.AlertAbout(assignedNickname, newCfnick, true, target)
 	}
 	return nil
-}
-
-func (server *Server) RandomlyRename(client *Client) {
-	format := server.Config().Accounts.NickReservation.GuestFormat
-	buf := make([]byte, 8)
-	rand.Read(buf)
-	nick := strings.Replace(format, "*", utils.B32Encoder.EncodeToString(buf), -1)
-	sessions := client.Sessions()
-	if len(sessions) == 0 {
-		// probably impossible (an always-on client will never be
-		// the victim of RandomlyRename)
-		client.destroy(nil)
-		return
-	}
-	// XXX arbitrarily pick the first session to receive error messages;
-	// all other sessions receive a `NICK` line same as a friend would
-	rb := NewResponseBuffer(sessions[0])
-	performNickChange(server, client, client, nil, nick, rb)
-	rb.Send(false)
 }
 
 // if force-nick-equals-account is set, account name and nickname must be equal,

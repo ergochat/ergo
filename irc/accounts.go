@@ -1047,7 +1047,8 @@ func (am *AccountManager) Verify(client *Client, account string, code string, ad
 	if method == NickEnforcementStrict {
 		currentClient := am.server.clients.Get(casefoldedAccount)
 		if currentClient != nil && currentClient != client && currentClient.Account() != casefoldedAccount {
-			am.server.RandomlyRename(currentClient)
+			currentClient.Quit(currentClient.t("Your nickname has been reserved by someone else"), nil, nil)
+			currentClient.destroy(nil)
 		}
 	}
 	return nil
