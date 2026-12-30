@@ -55,6 +55,8 @@ vim ircd.yaml  # modify the config file to your liking
 
 **Note:** See the [productionizing guide in our manual](https://github.com/ergochat/ergo/blob/stable/docs/MANUAL.md#productionizing-with-systemd) for recommendations on how to run a production network, including obtaining valid TLS certificates.
 
+Release tags and binaries are signed with the GPG key `740FC947B135E7627D4D00F21996B89DF018DCAB` (expiring July 2030). You can obtain this key from `keyserver.ubuntu.com`, from [our website](https://ergo.chat/pubkey.txt), or from [GitHub](https://github.com/slingamn.gpg).
+
 ### Platform Packages
 
 Some platforms/distros also have Ergo packages maintained for them:
