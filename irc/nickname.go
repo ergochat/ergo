@@ -135,15 +135,16 @@ func performNickChange(server *Server, client *Client, target *Client, session *
 	return nil
 }
 
-// if force-nick-equals-account is set, account name and nickname must be equal,
-// so we need to re-NICK automatically on every login event (IDENTIFY,
-// VERIFY, and a REGISTER that auto-verifies). if we can't get the nick
-// then we log them out (they will be able to reattach with SASL)
+// if force-nick-equals-account is set, or the client is (becoming) always-on,
+// then account name and nickname must be equal. so we need to re-NICK
+// automatically on every login event (IDENTIFY, VERIFY, and a REGISTER that
+// auto-verifies). if we can't get the nick then we log them out
+// (they will be able to reattach with SASL)
 func fixupNickEqualsAccount(client *Client, rb *ResponseBuffer, config *Config, source string) (success bool) {
-	if !config.Accounts.NickReservation.ForceNickEqualsAccount {
+	if !client.registered {
 		return true
 	}
-	if !client.registered {
+	if !(config.Accounts.NickReservation.ForceNickEqualsAccount || client.AlwaysOn()) {
 		return true
 	}
 	err := performNickChange(client.server, client, client, rb.session, client.AccountName(), rb)
