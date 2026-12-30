@@ -264,6 +264,12 @@ func SendMail(config MailtoConfig, recipient string, msg []byte) (err error) {
 		addr = fmt.Sprintf("%s:smtp", mx)
 	}
 
+	// allow configuring a debug MTA that prints to stdout
+	if config.MTAReal.Server == "***ERGO_SMTP_DEBUG***" {
+		fmt.Printf("%s\n", msg)
+		return nil
+	}
+
 	return smtp.SendMail(
 		addr, auth, config.HeloDomain, config.Sender, []string{recipient}, msg,
 		config.RequireTLS, implicitTLS, config.Protocol, config.localAddress, config.Timeout,
