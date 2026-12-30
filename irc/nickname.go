@@ -5,9 +5,7 @@
 package irc
 
 import (
-	"crypto/rand"
 	"fmt"
-	"strings"
 
 	"github.com/ergochat/ergo/irc/history"
 	"github.com/ergochat/ergo/irc/modes"
@@ -137,34 +135,16 @@ func performNickChange(server *Server, client *Client, target *Client, session *
 	return nil
 }
 
-func (server *Server) RandomlyRename(client *Client) {
-	format := server.Config().Accounts.NickReservation.GuestFormat
-	buf := make([]byte, 8)
-	rand.Read(buf)
-	nick := strings.Replace(format, "*", utils.B32Encoder.EncodeToString(buf), -1)
-	sessions := client.Sessions()
-	if len(sessions) == 0 {
-		// probably impossible (an always-on client will never be
-		// the victim of RandomlyRename)
-		client.destroy(nil)
-		return
-	}
-	// XXX arbitrarily pick the first session to receive error messages;
-	// all other sessions receive a `NICK` line same as a friend would
-	rb := NewResponseBuffer(sessions[0])
-	performNickChange(server, client, client, nil, nick, rb)
-	rb.Send(false)
-}
-
-// if force-nick-equals-account is set, account name and nickname must be equal,
-// so we need to re-NICK automatically on every login event (IDENTIFY,
-// VERIFY, and a REGISTER that auto-verifies). if we can't get the nick
-// then we log them out (they will be able to reattach with SASL)
+// if force-nick-equals-account is set, or the client is (becoming) always-on,
+// then account name and nickname must be equal. so we need to re-NICK
+// automatically on every login event (IDENTIFY, VERIFY, and a REGISTER that
+// auto-verifies). if we can't get the nick then we log them out
+// (they will be able to reattach with SASL)
 func fixupNickEqualsAccount(client *Client, rb *ResponseBuffer, config *Config, source string) (success bool) {
-	if !config.Accounts.NickReservation.ForceNickEqualsAccount {
+	if !client.registered {
 		return true
 	}
-	if !client.registered {
+	if !(config.Accounts.NickReservation.ForceNickEqualsAccount || client.AlwaysOn()) {
 		return true
 	}
 	err := performNickChange(client.server, client, client, rb.session, client.AccountName(), rb)
