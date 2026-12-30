@@ -64,9 +64,7 @@ type AccountManager struct {
 	sync.RWMutex                      // tier 2
 	serialCacheUpdateMutex sync.Mutex // tier 3
 
-	server *Server
-	// track clients logged in to accounts
-	accountToClients  map[string][]*Client
+	server            *Server
 	nickToAccount     map[string]string
 	skeletonToAccount map[string]string
 	accountToMethod   map[string]NickEnforcementMethod
@@ -74,7 +72,6 @@ type AccountManager struct {
 }
 
 func (am *AccountManager) Initialize(server *Server) {
-	am.accountToClients = make(map[string][]*Client)
 	am.nickToAccount = make(map[string]string)
 	am.skeletonToAccount = make(map[string]string)
 	am.accountToMethod = make(map[string]NickEnforcementMethod)
@@ -339,15 +336,34 @@ func (am *AccountManager) SetEnforcementStatus(account string, method NickEnforc
 	return
 }
 
+// AccountToClients returns clients logged into an account. This races against
+// fixupNickEqualsAccount, so there are rare cases where it misses a client.
 func (am *AccountManager) AccountToClients(account string) (result []*Client) {
-	cfaccount, err := CasefoldName(account)
+	cfAccount, err := CasefoldName(account)
 	if err != nil {
 		return
 	}
 
-	am.RLock()
-	defer am.RUnlock()
-	return am.accountToClients[cfaccount]
+	// happy path, if force-nick-equals-account is enabled then we can just
+	// check the nickname (except for race conditions during certain transitions,
+	// like NS IDENTIFY or NS VERIFY after connection registration)
+	config := am.server.Config()
+	if config.Accounts.NickReservation.ForceNickEqualsAccount {
+		target := am.server.clients.Get(cfAccount)
+		if target != nil && target.Account() == cfAccount {
+			return []*Client{target}
+		} else {
+			return nil
+		}
+	}
+
+	// slowpath, linear scan on registered clients
+	for _, client := range am.server.clients.AllClients() {
+		if client.Account() == cfAccount {
+			result = append(result, client)
+		}
+	}
+	return result
 }
 
 func (am *AccountManager) Register(client *Client, account string, callbackNamespace string, callbackValue string, passphrase string, certfp string) error {
@@ -1467,15 +1483,23 @@ func (am *AccountManager) loadWithAutocreation(accountName string, autocreate bo
 	return
 }
 
-func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName string, passphrase string) (err error) {
-	// XXX check this now, so we don't allow a redundant login for an always-on client
-	// even for a brief period. the other potential source of nick-account conflicts
-	// is from force-nick-equals-account, but those will be caught later by
-	// fixupNickEqualsAccount and if there is a conflict, they will be logged out.
+func (am *AccountManager) preemptNickConflict(client *Client, accountName string) error {
+	// check this now, so we don't allow a redundant login for an always-on client
+	// even for a brief period. there is still a race here across the login
+	// process that needs to be caught by fixupNickEqualsAccount
 	if client.registered {
-		if clientAlready := am.server.clients.Get(accountName); clientAlready != nil && clientAlready.AlwaysOn() {
-			return errNickAccountMismatch
+		if clientAlready := am.server.clients.Get(accountName); clientAlready != nil {
+			if am.server.Config().Accounts.NickReservation.ForceNickEqualsAccount || clientAlready.AlwaysOn() {
+				return errNickAccountMismatch
+			}
 		}
+	}
+	return nil
+}
+
+func (am *AccountManager) AuthenticateByPassphrase(client *Client, accountName string, passphrase string) (err error) {
+	if err = am.preemptNickConflict(client, accountName); err != nil {
+		return err
 	}
 
 	if throttled, remainingTime := client.checkLoginThrottle(); throttled {
@@ -1809,25 +1833,27 @@ func (am *AccountManager) Suspend(accountName string, duration time.Duration, op
 		am.server.logger.Error("internal", "couldn't persist suspension", account, err.Error())
 	} // keep going
 
-	am.Lock()
-	clients := am.accountToClients[account]
-	delete(am.accountToClients, account)
-	am.Unlock()
-
 	// kill clients, sending them the reason
 	suspension.AccountName = accountName
-	for _, client := range clients {
-		client.Logout()
-		client.Quit(suspensionToString(client, suspension), nil, nil)
-		client.destroy(nil)
-	}
+	am.killClients(
+		am.AccountToClients(accountName),
+		func(c *Client) string {
+			return suspensionToString(c, suspension)
+		},
+	)
 	return nil
 }
 
-func (am *AccountManager) killClients(clients []*Client) {
+func (am *AccountManager) killClients(clients []*Client, messageCallback func(*Client) string) {
+	if messageCallback == nil {
+		messageCallback = func(c *Client) string {
+			return c.t("You are no longer authorized to be on this server")
+		}
+	}
+
 	for _, client := range clients {
-		client.Logout()
-		client.Quit(client.t("You are no longer authorized to be on this server"), nil, nil)
+		client.SetKilled()
+		client.Quit(messageCallback(client), nil, nil)
 		client.destroy(nil)
 	}
 }
@@ -1910,9 +1936,7 @@ func (am *AccountManager) Rename(oldName, newName string) (err error) {
 		return err
 	}
 
-	am.RLock()
-	defer am.RUnlock()
-	for _, client := range am.accountToClients[accountData.NameCasefolded] {
+	for _, client := range am.AccountToClients(accountData.NameCasefolded) {
 		client.setAccountName(newName)
 	}
 	return nil
@@ -1946,9 +1970,8 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 	pushSubscriptionsKey := fmt.Sprintf(keyAccountPushSubscriptions, casefoldedAccount)
 	metadataKey := fmt.Sprintf(keyAccountMetadata, casefoldedAccount)
 
-	var clients []*Client
 	defer func() {
-		am.killClients(clients)
+		am.killClients(am.AccountToClients(casefoldedAccount), nil)
 	}()
 
 	// on our way out, unregister all the account's channels and delete them from the db
@@ -2030,8 +2053,6 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 	am.Lock()
 	defer am.Unlock()
 
-	clients = am.accountToClients[casefoldedAccount]
-	delete(am.accountToClients, casefoldedAccount)
 	// protect the account name itself where applicable, but not any grouped nicks
 	if !(keepProtections && config.Accounts.NickReservation.Method == NickEnforcementStrict) {
 		delete(am.nickToAccount, casefoldedAccount)
@@ -2061,7 +2082,6 @@ func unmarshalRegisteredChannels(channelsStr string) (result []string) {
 }
 
 func (am *AccountManager) AuthenticateByCertificateOrCookies(client *Client, certfp string, peerCerts []*x509.Certificate, cookies []RequestCookie, authzid string) (err error) {
-
 	clientAccount, err := am.checkCertOrCookieAuth(client.IP(), certfp, peerCerts, cookies, authzid)
 	if err != nil {
 		return
@@ -2074,12 +2094,12 @@ func (am *AccountManager) AuthenticateByCertificateOrCookies(client *Client, cer
 		}
 	}
 
-	if client.registered {
-		if clientAlready := am.server.clients.Get(clientAccount.Name); clientAlready != nil && clientAlready.AlwaysOn() {
-			err = errNickAccountMismatch
-			return
-		}
+	// we need to check this because AUTHENTICATE EXTERNAL is allowed after registration,
+	// even though it really shouldn't be; see comment in authenticateHandler
+	if err = am.preemptNickConflict(client, clientAccount.Name); err != nil {
+		return
 	}
+
 	am.Login(client, clientAccount)
 	return
 }
@@ -2179,9 +2199,7 @@ func (am *AccountManager) ModifyAccountSettings(account string, munger settingsM
 		return
 	}
 	// success, push new settings into the client objects
-	am.Lock()
-	defer am.Unlock()
-	for _, client := range am.accountToClients[casefoldedAccount] {
+	for _, client := range am.AccountToClients(casefoldedAccount) {
 		client.SetAccountSettings(newSettings)
 	}
 	return
@@ -2289,11 +2307,7 @@ func (am *AccountManager) applyVHostInfo(client *Client, info VHostInfo) {
 }
 
 func (am *AccountManager) applyVhostToClients(account string, result VHostInfo) {
-	am.RLock()
-	clients := am.accountToClients[account]
-	am.RUnlock()
-
-	for _, client := range clients {
+	for _, client := range am.AccountToClients(account) {
 		am.applyVHostInfo(client, result)
 	}
 }
@@ -2312,38 +2326,6 @@ func (am *AccountManager) Login(client *Client, account ClientAccount) {
 	client.Login(account)
 
 	am.applyVHostInfo(client, account.VHost)
-
-	casefoldedAccount := client.Account()
-	am.Lock()
-	defer am.Unlock()
-	am.accountToClients[casefoldedAccount] = append(am.accountToClients[casefoldedAccount], client)
-}
-
-func (am *AccountManager) Logout(client *Client) {
-	am.Lock()
-	defer am.Unlock()
-
-	casefoldedAccount := client.Account()
-	if casefoldedAccount == "" {
-		return
-	}
-
-	client.Logout()
-
-	clients := am.accountToClients[casefoldedAccount]
-	if len(clients) <= 1 {
-		delete(am.accountToClients, casefoldedAccount)
-		return
-	}
-	remainingClients := make([]*Client, len(clients)-1)
-	remainingPos := 0
-	for currentPos := 0; currentPos < len(clients); currentPos++ {
-		if clients[currentPos] != client {
-			remainingClients[remainingPos] = clients[currentPos]
-			remainingPos++
-		}
-	}
-	am.accountToClients[casefoldedAccount] = remainingClients
 }
 
 type CredentialsVersion int

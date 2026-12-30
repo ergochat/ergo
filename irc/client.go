@@ -85,6 +85,7 @@ type Client struct {
 	awayMessage             string
 	channels                ChannelSet
 	ctime                   time.Time
+	killed                  bool
 	destroyed               bool
 	modes                   modes.ModeSet
 	hostname                string
@@ -1348,11 +1349,17 @@ func (client *Client) destroy(session *Session) {
 	// but then the session attaches to another client and we need to clean it up here
 	alwaysOn := registered && client.alwaysOn
 	// if we hit always-on-expiration, confirm the expiration and then proceed as though
-	// always-on is disabled:
+	// always-on is disabled. do not set client.alwaysOn to false because it would prevent
+	// writeback of metadata, including channels; this is OK because we are setting
+	// client.destroyed, which is irreversible
 	if alwaysOn && session == nil && client.checkAlwaysOnExpirationNoMutex(config, false) {
 		quitMessage = "Timed out due to inactivity"
 		alwaysOn = false
-		client.alwaysOn = false
+	}
+	// same technique for SetKilled():
+	if client.killed {
+		alwaysOn = false
+		session = nil // ensure all sessions are removed
 	}
 
 	var remainingSessions int
@@ -1480,7 +1487,6 @@ func (client *Client) destroy(session *Session) {
 	// clean up server
 	client.server.clients.Remove(client)
 	client.server.accepts.Remove(client)
-	client.server.accounts.Logout(client)
 
 	if quitMessage == "" {
 		quitMessage = "Exited"
@@ -1942,10 +1948,12 @@ const (
 
 func (client *Client) markDirty(dirtyBits uint) {
 	client.stateMutex.Lock()
-	alwaysOn := client.alwaysOn
+	alwaysOn := client.registered && client.alwaysOn
 	client.dirtyBits = client.dirtyBits | dirtyBits
 	client.stateMutex.Unlock()
 
+	// do this even for a destroyed always-on client, e.g. after expiration
+	// or suspension
 	if alwaysOn {
 		client.wakeWriter()
 	}

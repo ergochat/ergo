@@ -495,7 +495,8 @@ accounts:
     # password on the PASS line).
     login-via-pass-command: false
 
-    # disable login via NICKSERV IDENTIFY, requiring SASL instead:
+    # disable login via NICKSERV IDENTIFY or SASL after connection registration,
+    # requiring a spec-compliant SASL before connection registration instead:
     disable-nickserv-identify: false
 
     # enable the deprecated SCRAM-SHA-256 authentication method. this is not

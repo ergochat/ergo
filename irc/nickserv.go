@@ -970,6 +970,7 @@ func nsInfoHandler(service *ircService, server *Server, client *Client, command 
 	}
 	listRegisteredChannels(service, accountName, (isSelf || client.HasRoleCapabs("sajoin")), rb)
 	if account.Suspended != nil {
+		account.Suspended.AccountName = account.Name
 		service.Notice(rb, suspensionToString(client, *account.Suspended))
 	}
 }

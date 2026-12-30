@@ -401,6 +401,12 @@ func (client *Client) SetAccountSettings(settings AccountSettings) {
 	}
 }
 
+func (client *Client) SetKilled() {
+	client.stateMutex.Lock()
+	defer client.stateMutex.Unlock()
+	client.killed = true
+}
+
 func (client *Client) Languages() (languages []string) {
 	client.stateMutex.RLock()
 	languages = client.languages

@@ -144,9 +144,8 @@ func (server *Server) RandomlyRename(client *Client) {
 	nick := strings.Replace(format, "*", utils.B32Encoder.EncodeToString(buf), -1)
 	sessions := client.Sessions()
 	if len(sessions) == 0 {
-		// this can happen if they are anonymous and BRB (in general, an always-on
-		// client has title to its nickname and will never be the victim of
-		// a call to RandomlyRename)
+		// probably impossible (an always-on client will never be
+		// the victim of RandomlyRename)
 		client.destroy(nil)
 		return
 	}
@@ -155,8 +154,6 @@ func (server *Server) RandomlyRename(client *Client) {
 	rb := NewResponseBuffer(sessions[0])
 	performNickChange(server, client, client, nil, nick, rb)
 	rb.Send(false)
-	// technically performNickChange can fail to change the nick,
-	// but if they're still delinquent, the timer will get them later
 }
 
 // if force-nick-equals-account is set, account name and nickname must be equal,
@@ -172,7 +169,7 @@ func fixupNickEqualsAccount(client *Client, rb *ResponseBuffer, config *Config, 
 	}
 	err := performNickChange(client.server, client, client, rb.session, client.AccountName(), rb)
 	if err != nil && err != errNoop {
-		client.server.accounts.Logout(client)
+		client.Logout()
 		if source == "" {
 			source = client.server.name
 		}
