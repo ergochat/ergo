@@ -1378,7 +1378,7 @@ func (client *Client) destroy(session *Session) {
 	shouldDestroy := !client.destroyed && remainingSessions == 0 && !alwaysOn
 	// should we decrement stats?
 	var shouldDecrement bool
-	if alwaysOn {
+	if client.alwaysOn {
 		// check that the session count went from nonzero to zero (KILL or SUSPEND
 		// of an always-on client with no active sessions does not count, since
 		// we already stopped tracking them when they lost their last session)

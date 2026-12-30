@@ -612,6 +612,7 @@ func (client *Client) shouldFlushTimestamps() (result bool) {
 func (client *Client) setKlined() {
 	client.stateMutex.Lock()
 	client.isKlined = true
+	client.killed = true
 	client.stateMutex.Unlock()
 }
 
