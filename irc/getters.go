@@ -401,6 +401,12 @@ func (client *Client) SetAccountSettings(settings AccountSettings) {
 	}
 }
 
+func (client *Client) SetKilled() {
+	client.stateMutex.Lock()
+	defer client.stateMutex.Unlock()
+	client.killed = true
+}
+
 func (client *Client) Languages() (languages []string) {
 	client.stateMutex.RLock()
 	languages = client.languages
@@ -606,6 +612,7 @@ func (client *Client) shouldFlushTimestamps() (result bool) {
 func (client *Client) setKlined() {
 	client.stateMutex.Lock()
 	client.isKlined = true
+	client.killed = true
 	client.stateMutex.Unlock()
 }
 

@@ -225,6 +225,15 @@ func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb 
 	config := server.Config()
 	details := client.Details()
 
+	// The spec says: "The AUTHENTICATE command MUST be used before registration
+	// is complete and with the sasl capability enabled." Historically, this has
+	// not been enforced against PLAIN and EXTERNAL, but we want to transition
+	// to enforcing it unconditionally.
+	if client.registered && config.Accounts.DisableNickservIdentify {
+		rb.Add(nil, server.name, ERR_SASLFAIL, details.nick, client.t("SASL is only allowed before connection registration"))
+		return false
+	}
+
 	if client.isSTSOnly {
 		rb.Add(nil, server.name, ERR_SASLFAIL, details.nick, client.t("SASL authentication failed"))
 		return false
@@ -247,11 +256,6 @@ func authenticateHandler(server *Server, client *Client, msg ircmsg.Message, rb 
 		mechanism := strings.ToUpper(msg.Params[0])
 		mechanismHandler := server.getSASLHandler(mechanism)
 
-		// The spec says: "The AUTHENTICATE command MUST be used before registration
-		// is complete and with the sasl capability enabled." Enforcing this universally
-		// would simplify the implementation somewhat, but we've never enforced it before
-		// and I don't want to break working clients that use PLAIN or EXTERNAL
-		// and violate this MUST (e.g. by sending CAP END too early).
 		if client.registered && !(mechanism == "PLAIN" || mechanism == "EXTERNAL") {
 			rb.Add(nil, server.name, ERR_SASLFAIL, details.nick, client.t("SASL is only allowed before connection registration"))
 			return false
@@ -494,7 +498,6 @@ func authScramHandler(server *Server, client *Client, session *Session, value []
 			account, err := server.accounts.LoadAccount(authcid)
 			if err == nil {
 				server.accounts.Login(client, account)
-				// fixupNickEqualsAccount is not needed for unregistered clients
 				sendSuccessfulAccountAuth(nil, client, rb, true)
 			} else {
 				server.logger.Error("internal", "SCRAM succeeded but couldn't load account", authcid, err.Error())
@@ -1752,8 +1755,6 @@ func killHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	if target == nil {
 		rb.Add(nil, client.server.name, ERR_NOSUCHNICK, client.Nick(), utils.SafeErrorParam(nickname), client.t("No such nick"))
 		return false
-	} else if target.AlwaysOn() {
-		rb.Add(nil, client.server.name, ERR_UNKNOWNERROR, client.Nick(), "KILL", fmt.Sprintf(client.t("Client %s is always-on and cannot be fully removed by /KILL; consider /UBAN ADD instead"), target.Nick()))
 	}
 
 	quitMsg := "Killed"
@@ -1769,6 +1770,7 @@ func killHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respons
 	}
 	server.snomasks.Send(sno.LocalKills, snoLine)
 
+	target.SetKilled()
 	target.Quit(quitMsg, nil, nil)
 	target.destroy(nil)
 	return false

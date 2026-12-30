@@ -473,6 +473,7 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 	}
 
 	session.cookies = nil // auth is done, allow GC'ing these later
+	session.sasl.Clear()  // same for unfinished SASL state
 
 	if session.client != c {
 		// reattached, bail out.
@@ -489,19 +490,25 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 		c.SetMode(defaultMode, true)
 	}
 
-	c.applyPreregMetadata(session)
-
-	c.server.monitorManager.AlertAbout(c.Nick(), c.NickCasefolded(), true, c)
-
-	// this is not a reattach, so if the client is always-on, this is the first time
-	// the Client object was created during the current server uptime. mark dirty in
-	// order to persist the realname and the user modes:
-	if c.AlwaysOn() {
-		c.markDirty(IncludeAllAttrs)
-	}
-
-	// count new user in statistics (before checking KLINEs, see #1303)
+	// count new user in statistics (before instant kill conditions like KLINE
+	// or a new account suspension, see #1303)
 	server.stats.Register(c.HasMode(modes.Invisible))
+
+	// Suspend, Unregister, ModifyAccountSettings, etc. cannot see unregistered
+	// clients, so they race against the handshake. Do a final check here before the
+	// client has a chance to do anything:
+	if c.account != "" {
+		accountData, err := server.accounts.LoadAccount(c.account)
+		if err != nil || accountData.Suspended != nil {
+			c.Quit(c.t("You are no longer authorized to be on this server"), nil, nil)
+			// override always-on if set, and kill every session in case they
+			// managed to attach another one in the race window:
+			c.SetKilled()
+			return true
+		} else {
+			c.SetAccountSettings(accountData.Settings)
+		}
+	}
 
 	// check KLINEs (#671: ignore KLINEs for loopback connections)
 	if !session.IP().IsLoopback() || session.isTor {
@@ -512,6 +519,17 @@ func (server *Server) tryRegister(c *Client, session *Session) (exiting bool) {
 			server.logger.Info("connect", session.connID, "Client rejected by k-line", c.NickMaskString())
 			return true
 		}
+	}
+
+	c.applyPreregMetadata(session)
+
+	c.server.monitorManager.AlertAbout(c.Nick(), c.NickCasefolded(), true, c)
+
+	// this is not a reattach, so if the client is always-on, this is the first time
+	// the Client object was created during the current server uptime. mark dirty in
+	// order to persist the realname and the user modes:
+	if c.AlwaysOn() {
+		c.markDirty(IncludeAllAttrs)
 	}
 
 	server.playRegistrationBurst(session)
