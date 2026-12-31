@@ -1971,6 +1971,13 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 	pushSubscriptionsKey := fmt.Sprintf(keyAccountPushSubscriptions, casefoldedAccount)
 	metadataKey := fmt.Sprintf(keyAccountMetadata, casefoldedAccount)
 
+	am.RLock()
+	nickOwner := am.nickToAccount[casefoldedAccount]
+	am.RUnlock()
+	if nickOwner != "" && nickOwner != casefoldedAccount {
+		return errAccountDoesNotExist
+	}
+
 	defer func() {
 		am.killClients(am.AccountToClients(casefoldedAccount), nil)
 	}()
@@ -2056,8 +2063,12 @@ func (am *AccountManager) Unregister(account string, erase bool) error {
 
 	// protect the account name itself where applicable, but not any grouped nicks
 	if !(keepProtections && config.Accounts.NickReservation.Method == NickEnforcementStrict) {
-		delete(am.nickToAccount, casefoldedAccount)
-		delete(am.skeletonToAccount, skeleton)
+		if am.nickToAccount[casefoldedAccount] == casefoldedAccount {
+			delete(am.nickToAccount, casefoldedAccount)
+		}
+		if skeleton != "" && am.skeletonToAccount[skeleton] == casefoldedAccount {
+			delete(am.skeletonToAccount, skeleton)
+		}
 	}
 	for _, nick := range additionalNicks {
 		if cfnick, err := CasefoldName(nick); err == nil {
