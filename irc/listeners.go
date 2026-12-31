@@ -124,6 +124,8 @@ type WSListener struct {
 	httpServer *http.Server
 	server     *Server
 	addr       string
+
+	upgradeErrorLogLimiter utils.OncePerInterval
 }
 
 func NewWSListener(server *Server, addr string, listener *utils.ReloadableListener, config utils.ListenerConfig) (result *WSListener, err error) {
@@ -131,12 +133,20 @@ func NewWSListener(server *Server, addr string, listener *utils.ReloadableListen
 		listener: listener,
 		server:   server,
 		addr:     addr,
+		upgradeErrorLogLimiter: utils.OncePerInterval{
+			Window: time.Second,
+		},
 	}
 	result.httpServer = &http.Server{
-		Handler:      http.HandlerFunc(result.handle),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		Handler:        http.HandlerFunc(result.handle),
+		ReadTimeout:    10 * time.Second,
+		WriteTimeout:   10 * time.Second,
+		MaxHeaderBytes: 32 * 1024, // leave room for cookies
 	}
+	// either the websocket upgrade succeeds and hijacks the connection,
+	// or it fails and the connection is returned to http.Transport. in
+	// the second case, there is no valid reason to keep the connection alive:
+	result.httpServer.SetKeepAlivesEnabled(false)
 	go result.httpServer.Serve(listener)
 	return
 }
@@ -181,7 +191,10 @@ func (wl *WSListener) handle(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := wsUpgrader.Upgrade(w, r, nil)
 	if err != nil {
-		wl.server.logger.Info("internal", "websocket upgrade error", wl.addr, err.Error())
+		// unauthenticated clients can trigger this at will, so throttle it:
+		if wl.upgradeErrorLogLimiter.Allow() {
+			wl.server.logger.Info("connect-ip", "websocket upgrade error", wl.addr, remoteAddr, err.Error())
+		}
 		return
 	}
 
