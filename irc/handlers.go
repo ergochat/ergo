@@ -4968,7 +4968,7 @@ func whoisHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 // WHOWAS <nickname> [<count> [<server>]]
 func whowasHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	// Modern documents WHOWAS as taking a single nickname, but Ergo 2.19 and earlier
-	// accepted a comma-delimited list of nicknames. Accept this syntax, but
+	// accepted a comma-delimited list of nicknames, following RFC2812. Accept this syntax, but
 	// impose a limit of 1:
 	nickname := strings.Split(msg.Params[0], ",")[0]
 
