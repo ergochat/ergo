@@ -2050,7 +2050,7 @@ func (config *Config) generateISupport() (err error) {
 	isupport.Add(
 		"TARGMAX",
 		fmt.Sprintf(
-			"NAMES:1,LIST:1,KICK:,WHOIS:1,USERHOST:%d,PRIVMSG:%d,TAGMSG:%d,NOTICE:%d,JOIN:%d,PART:%d,MONITOR:%d",
+			"NAMES:1,LIST:1,KICK:,WHOIS:1,WHOWAS:1,USERHOST:%d,PRIVMSG:%d,TAGMSG:%d,NOTICE:%d,JOIN:%d,PART:%d,MONITOR:%d",
 			userhostTargmax, privmsgTargmax, privmsgTargmax, privmsgTargmax, joinTargmax, joinTargmax, config.Limits.MonitorEntries,
 		),
 	)
