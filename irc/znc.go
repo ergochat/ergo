@@ -38,7 +38,7 @@ func zncModuleHandler(client *Client, command string, params []string, rb *Respo
 		subHandler(client, command, params, rb)
 	} else {
 		nick := rb.target.Nick()
-		rb.Add(nil, client.server.name, "NOTICE", nick, fmt.Sprintf(client.t("Oragono does not emulate the ZNC module %s"), command))
+		rb.Add(nil, client.server.name, "NOTICE", nick, fmt.Sprintf(client.t("Ergo does not emulate the ZNC module %s"), command))
 		rb.Add(nil, "*status!znc@znc.in", "NOTICE", nick, fmt.Sprintf(client.t("No such module [%s]"), command))
 	}
 }
@@ -66,9 +66,10 @@ func zncWireTimeToTime(str string) (result time.Time) {
 }
 
 func timeToZncWireTime(t time.Time) (result string) {
+	// be Postel, we accept arbitrary precision but only emit millisecond precision
 	secs := t.Unix()
-	nano := t.UnixNano() - (secs * 1000000000)
-	return fmt.Sprintf("%d.%d", secs, nano)
+	milli := t.UnixMilli() % 1000
+	return fmt.Sprintf("%d.%03d", secs, milli)
 }
 
 type zncPlaybackTimes struct {
@@ -134,8 +135,9 @@ func zncPlaybackPlayHandler(client *Client, command string, params []string, rb 
 		end = zncWireTimeToTime(params[3])
 	}
 
-	var targets utils.HashSet[string]
-	var nickTargets []string
+	var channelTargets utils.HashSet[string]
+	var nickTarget string
+	playPrivmsgs := false
 
 	// three cases:
 	// 1. the user's PMs get played back immediately upon receiving this
@@ -153,20 +155,26 @@ func zncPlaybackPlayHandler(client *Client, command string, params []string, rb 
 	//     3.3  When the client sends a subsequent redundant JOIN line for those
 	//          channels; redundant JOIN is a complete no-op so we won't replay twice
 
-	playPrivmsgs := false
 	if params[1] == "*" {
-		playPrivmsgs = true // XXX nil `targets` means "every channel"
+		if rb.session.zncPlaybackStarUsed {
+			rb.Notice(client.t("Only one znc.in/playback PLAY * is allowed per session"))
+			return
+		}
+		rb.session.zncPlaybackStarUsed = true
+		playPrivmsgs = true // XXX nil `channelTargets` means "every channel"
 	} else {
-		targets = make(utils.HashSet[string])
-		for _, targetName := range strings.Split(targetString, ",") {
-			if strings.HasPrefix(targetName, "#") {
-				if cfTarget, err := CasefoldChannel(targetName); err == nil {
-					targets.Add(cfTarget)
-				}
-			} else {
-				if cfNick, err := CasefoldName(targetName); err == nil {
-					nickTargets = append(nickTargets, cfNick)
-				}
+		channelTargets = make(utils.HashSet[string])
+		// #2350: *playback is documented as accepting multiple targets here,
+		// delimited by commas, but AFAICT no client actually uses this. impose
+		// a limit of 1:
+		targetName := strings.Split(targetString, ",")[0]
+		if strings.HasPrefix(targetName, "#") {
+			if cfTarget, err := CasefoldChannel(targetName); err == nil {
+				channelTargets.Add(cfTarget)
+			}
+		} else {
+			if cfNick, err := CasefoldName(targetName); err == nil {
+				nickTarget = cfNick
 			}
 		}
 	}
@@ -178,19 +186,19 @@ func zncPlaybackPlayHandler(client *Client, command string, params []string, rb 
 	rb.session.zncPlaybackTimes = &zncPlaybackTimes{
 		start:   start,
 		end:     end,
-		targets: targets,
+		targets: channelTargets,
 		setAt:   time.Now().UTC(),
 	}
 
 	for _, channel := range client.Channels() {
-		if targets == nil || targets.Has(channel.NameCasefolded()) {
+		if channelTargets == nil || channelTargets.Has(channel.NameCasefolded()) {
 			channel.autoReplayHistory(client, rb, "")
 			rb.Flush(true)
 		}
 	}
 
-	for _, cfNick := range nickTargets {
-		zncPlayPrivmsgsFrom(client, rb, cfNick, start, end)
+	if nickTarget != "" {
+		zncPlayPrivmsgsFrom(client, rb, nickTarget, start, end)
 		rb.Flush(true)
 	}
 }

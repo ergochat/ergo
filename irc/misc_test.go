@@ -20,3 +20,13 @@ func TestZncTimestampParser(t *testing.T) {
 	assertEqual(zncWireTimeToTime("garbage"), time.Unix(0, 0).UTC())
 	assertEqual(zncWireTimeToTime(""), time.Unix(0, 0).UTC())
 }
+
+func TestZncTimestampFormatter(t *testing.T) {
+	assertEqual(timeToZncWireTime(time.Unix(1558338348, 0)), "1558338348.000")
+	// the fractional part must be zero-padded
+	assertEqual(timeToZncWireTime(time.Unix(1558338348, 5000000)), "1558338348.005")
+	assertEqual(timeToZncWireTime(time.Unix(1558338348, 50000000)), "1558338348.050")
+	assertEqual(timeToZncWireTime(time.Unix(1558338348, 988000000)), "1558338348.988")
+	// sub-millisecond precision is truncated, not rounded
+	assertEqual(timeToZncWireTime(time.Unix(1558338348, 999999999)), "1558338348.999")
+}
