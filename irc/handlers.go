@@ -1977,9 +1977,11 @@ func languageHandler(server *Server, client *Client, msg ircmsg.Message, rb *Res
 func listHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
 	config := server.Config()
 	if time.Since(client.ctime) < config.Channels.ListDelay && client.Account() == "" && !client.HasMode(modes.Operator) {
+		nick := client.Nick()
 		remaining := time.Until(client.ctime.Add(config.Channels.ListDelay))
-		rb.Notice(fmt.Sprintf(client.t("This server requires that you wait %v after connecting before you can use /LIST. You have %v left."), config.Channels.ListDelay, remaining.Round(time.Millisecond)))
-		rb.Add(nil, server.name, RPL_LISTEND, client.Nick(), client.t("End of LIST"))
+		message := fmt.Sprintf(client.t("This server requires that you wait %v after connecting before you can use /LIST. You have %v left."), config.Channels.ListDelay, remaining.Round(time.Millisecond))
+		rb.Add(nil, server.name, RPL_TRYAGAIN, nick, "LIST", message)
+		rb.Add(nil, server.name, RPL_LISTEND, nick, client.t("End of LIST"))
 		return false
 	}
 
