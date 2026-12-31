@@ -223,6 +223,7 @@ type Session struct {
 
 	zncPlaybackTimes      *zncPlaybackTimes
 	autoreplayMissedSince time.Time
+	zncPlaybackStarUsed   bool
 
 	multilineBatch MultilineBatch
 
