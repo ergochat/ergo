@@ -406,6 +406,10 @@ type AccountConfig struct {
 		ForceGuestFormat       bool `yaml:"force-guest-format"`
 		ForceNickEqualsAccount bool `yaml:"force-nick-equals-account"`
 		ForbidAnonNickChanges  bool `yaml:"forbid-anonymous-nick-changes"`
+		// DisallowRegexes is a list of regular expressions; a client cannot
+		// set a nickname matching any of them (see nickDisallowed).
+		DisallowRegexes []string `yaml:"disallow-regexes"`
+		disallowRegexes []*regexp.Regexp
 	} `yaml:"nick-reservation"`
 	Multiclient MulticlientConfig
 	Bouncer     *MulticlientConfig // # handle old name for 'multiclient'
@@ -1537,6 +1541,11 @@ func LoadConfig(filename string) (config *Config, err error) {
 		return nil, err
 	}
 
+	config.Accounts.NickReservation.disallowRegexes, err = compileDisallowRegexes(config.Accounts.NickReservation.DisallowRegexes)
+	if err != nil {
+		return nil, err
+	}
+
 	var newLogConfigs []logger.LoggingConfig
 	for _, logConfig := range config.Logging {
 		// methods
@@ -2136,6 +2145,28 @@ func (config *Config) historyChangedFrom(oldConfig *Config) bool {
 		config.History.ClientLength != oldConfig.History.ClientLength ||
 		config.History.AutoresizeWindow != oldConfig.History.AutoresizeWindow ||
 		config.History.Persistent != oldConfig.History.Persistent
+}
+
+func compileDisallowRegexes(rawRegexes []string) (regexes []*regexp.Regexp, err error) {
+	for _, rawRegex := range rawRegexes {
+		re, compileErr := regexp.Compile(rawRegex)
+		if compileErr != nil {
+			return nil, fmt.Errorf("invalid nick-reservation disallow-regexes `%s`: %v", rawRegex, compileErr)
+		}
+		regexes = append(regexes, re)
+	}
+	return
+}
+
+// nickDisallowed reports whether the requested nickname, or its casefolded
+// form, matches one of the nick-reservation disallow-regexes patterns.
+func (config *Config) nickDisallowed(nickname, casefoldedNickname string) bool {
+	for _, re := range config.Accounts.NickReservation.disallowRegexes {
+		if re.MatchString(nickname) || re.MatchString(casefoldedNickname) {
+			return true
+		}
+	}
+	return false
 }
 
 func compileGuestRegexp(guestFormat string, casemapping i18n.Casemapping) (standard, folded *regexp.Regexp, err error) {

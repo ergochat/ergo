@@ -133,11 +133,18 @@ func (clients *ClientManager) SetNick(client *Client, session *Session, newNick 
 			return "", errNickMissing, false
 		}
 
+		newCfNick, err = CasefoldName(newNick)
+		if err != nil {
+			return "", errNicknameInvalid, false
+		}
+		// check the requested nickname before any guest nickname format is
+		// applied, so that it also covers account registrations under
+		// force-guest-format:
+		if config.nickDisallowed(newNick, newCfNick) {
+			return "", errNicknameInvalid, false
+		}
+
 		if account == "" && config.Accounts.NickReservation.ForceGuestFormat && !dryRun {
-			newCfNick, err = CasefoldName(newNick)
-			if err != nil {
-				return "", errNicknameInvalid, false
-			}
 			if !config.Accounts.NickReservation.guestRegexpFolded.MatchString(newCfNick) {
 				newNick = strings.Replace(config.Accounts.NickReservation.GuestFormat, "*", newNick, 1)
 				newCfNick = "" // re-fold it below
