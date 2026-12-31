@@ -4967,7 +4967,10 @@ func whoisHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respon
 
 // WHOWAS <nickname> [<count> [<server>]]
 func whowasHandler(server *Server, client *Client, msg ircmsg.Message, rb *ResponseBuffer) bool {
-	nicknames := strings.Split(msg.Params[0], ",")
+	// Modern documents WHOWAS as taking a single nickname, but Ergo 2.19 and earlier
+	// accepted a comma-delimited list of nicknames, following RFC2812. Accept this syntax, but
+	// impose a limit of 1:
+	nickname := strings.Split(msg.Params[0], ",")[0]
 
 	// 0 means "all the entries", as does a negative number
 	var count int
@@ -4979,20 +4982,18 @@ func whowasHandler(server *Server, client *Client, msg ircmsg.Message, rb *Respo
 	}
 	cnick := client.Nick()
 	canSeeIP := client.Oper().HasRoleCapab("ban")
-	for _, nickname := range nicknames {
-		results := server.whoWas.Find(nickname, count)
-		if len(results) == 0 {
-			rb.Add(nil, server.name, ERR_WASNOSUCHNICK, cnick, utils.SafeErrorParam(nickname), client.t("There was no such nickname"))
-		} else {
-			for _, whoWas := range results {
-				rb.Add(nil, server.name, RPL_WHOWASUSER, cnick, whoWas.nick, whoWas.username, whoWas.hostname, "*", whoWas.realname)
-				if canSeeIP {
-					rb.Add(nil, server.name, RPL_WHOWASIP, cnick, whoWas.nick, fmt.Sprintf(client.t("was connecting from %s"), utils.IPStringToHostname(whoWas.ip.String())))
-				}
+	results := server.whoWas.Find(nickname, count)
+	if len(results) == 0 {
+		rb.Add(nil, server.name, ERR_WASNOSUCHNICK, cnick, utils.SafeErrorParam(nickname), client.t("There was no such nickname"))
+	} else {
+		for _, whoWas := range results {
+			rb.Add(nil, server.name, RPL_WHOWASUSER, cnick, whoWas.nick, whoWas.username, whoWas.hostname, "*", whoWas.realname)
+			if canSeeIP {
+				rb.Add(nil, server.name, RPL_WHOWASIP, cnick, whoWas.nick, fmt.Sprintf(client.t("was connecting from %s"), utils.IPStringToHostname(whoWas.ip.String())))
 			}
 		}
-		rb.Add(nil, server.name, RPL_ENDOFWHOWAS, cnick, utils.SafeErrorParam(nickname), client.t("End of WHOWAS"))
 	}
+	rb.Add(nil, server.name, RPL_ENDOFWHOWAS, cnick, utils.SafeErrorParam(nickname), client.t("End of WHOWAS"))
 	return false
 }
 
