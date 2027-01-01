@@ -35,6 +35,8 @@ func TestGlob(t *testing.T) {
 	assertMatches("", "x", false, t)
 	assertMatches("*", "", true, t)
 	assertMatches("*", "x", true, t)
+	assertMatches("**", "", true, t)
+	assertMatches("**", "x", true, t)
 
 	assertMatches("c?b", "cab", true, t)
 	assertMatches("c?b", "cub", true, t)
@@ -44,6 +46,7 @@ func TestGlob(t *testing.T) {
 	assertMatches("?*", "", false, t)
 
 	assertMatches("S*e", "Skåne", true, t)
+	assertMatches("S**e", "Skåne", true, t)
 	assertMatches("Sk?ne", "Skåne", true, t)
 }
 

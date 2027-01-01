@@ -12,13 +12,18 @@ import (
 // yet another glob implementation in Go
 
 func addRegexp(buf *strings.Builder, glob string, submatch bool) (err error) {
+	// collapse consecutive * into one. this avoids a pathological regex
+	// case where too many .* are active at once during matching:
+	prevRuneWasStar := false
 	for _, r := range glob {
 		switch r {
 		case '*':
-			if submatch {
-				buf.WriteString("(.*)")
-			} else {
-				buf.WriteString(".*")
+			if !prevRuneWasStar {
+				if submatch {
+					buf.WriteString("(.*)")
+				} else {
+					buf.WriteString(".*")
+				}
 			}
 		case '?':
 			if submatch {
@@ -31,6 +36,7 @@ func addRegexp(buf *strings.Builder, glob string, submatch bool) (err error) {
 		default:
 			buf.WriteString(regexp.QuoteMeta(string(r)))
 		}
+		prevRuneWasStar = r == '*'
 	}
 	return
 }

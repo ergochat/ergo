@@ -167,3 +167,11 @@ func (set *UserMaskSet) setRegexp() {
 	set.regexp.Store(re)
 	set.muteRegexp.Store(muteRe)
 }
+
+// ValidateUserMask is a sanity check for newly added masks.
+func ValidateUserMask(mask string) (ok bool) {
+	starCount := strings.Count(mask, "*")
+	questionCount := strings.Count(mask, "?")
+	// don't take the piss
+	return starCount+questionCount <= 16
+}

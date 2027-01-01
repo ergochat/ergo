@@ -223,6 +223,13 @@ func (channel *Channel) ApplyChannelModeChanges(client *Client, isSamode bool, c
 					}
 					continue
 				}
+				if !ValidateUserMask(mask) {
+					rb.Add(
+						nil, client.server.name, ERR_INVALIDMODEPARAM, details.nick, chname,
+						change.Mode.String(), utils.SafeErrorParam(mask), client.t("Invalid mask"),
+					)
+					continue
+				}
 
 				maskAdded, err := maskSet.Add(mask, details.nickMask, details.accountName)
 				if maskAdded != "" {
